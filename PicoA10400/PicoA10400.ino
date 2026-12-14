@@ -1707,14 +1707,17 @@ void __time_critical_func(emulate_dpc_cartridge()) {
 //                cycles after the address changed - too late; the DPC+ games did
 //                not start. The access after a write is the next opcode fetch, and
 //                the write is applied before anything that depends on it: fast-
-//                fetch arming, a register read, the music generator.
+//                fetch arming, a register read. (0.84: only ever in a cartridge
+//                access - see A12 = 0.)
 //   $1080-$1FFF  ROM from the current bank; $1FF6-$1FFB switch banks. With fast
 //                fetch on, the operand of an LDA # (fetched at the address after
 //                the $A9, lda_next) is a register number when it is below $28, and
 //                that register is read instead.
-//   A12 = 0      the console's own cycle: a held write is applied and the music
-//                generator catches up here, off the response path, from the
-//                microsecond timer (50 us is one tick of its 20 kHz oscillator).
+//   A12 = 0      the console's own cycle - or a glitch: on a 7800 the address
+//                bus shows a short A12-low value between two cycles, and the next
+//                real access follows at once. So, since 0.84, nothing happens here
+//                but the wait: no held write, no music. The music generator runs
+//                on core 0 (dpcp_music_run()).
 //
 // The state was prepared on core 0 by identify_cartridge() (dpcp_init(), which
 // copies the display data and frequency table into Harmony RAM in ram_table).
@@ -1729,6 +1732,18 @@ static void __no_inline_not_in_flash_func(dpcp_apply_write)(uint32_t r, uint32_t
   dpcp_write(&dpcp_st, r, (uint8_t)v);
 }
 
+// 0.85: a display write under other fetchers' pointers only marks them stale
+// (dpcplus.h, dpcp_disp_written). These two are the rare paths that follow: a
+// register read while something is stale takes its byte from disp, and the ROM
+// path refreshes one stale fetcher after its byte is out. Calls, so the common
+// paths keep their registers.
+static uint32_t __no_inline_not_in_flash_func(dpcp_read_stale)(uint32_t r) {
+  return dpcp_read_fresh(&dpcp_st, r);
+}
+static void __no_inline_not_in_flash_func(dpcp_refresh_one)(void) {
+  dpcp_refresh_stale(&dpcp_st);
+}
+
 __attribute__((optimize("O2", "no-jump-tables")))
 void __time_critical_func(emulate_dpcplus()) {
   __asm volatile ("cpsid i" ::: "memory");   // plain CPSID: no CMSIS dependency
@@ -1738,8 +1753,6 @@ void __time_critical_func(emulate_dpcplus()) {
   uint32_t lda_next = 0xFFFF;             // dpcp_state.lda_next, in a register here
   uint32_t pend = 0;                      // a held register write: 0x100 | register
   uint32_t pend_v = 0;
-  uint32_t music_last_us = timer_hw->timerawl;
-  uint32_t music_acc = 0;                 // microseconds not yet turned into ticks
 
   while (1) {
     while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
@@ -1754,6 +1767,7 @@ void __time_critical_func(emulate_dpcplus()) {
           gpio_put_masked(DATA_PIN_MASK, rom << D0_PIN);
           SET_DATA_MODE_OUT;
           if (pend) { dpcp_apply_write(pend & 0xFF, pend_v); pend = 0; }
+          else if (st->stale) dpcp_refresh_one();
           if (off >= 0x0FF6 && off <= 0x0FFB) {
             dpcp_hotspot(st, off);
             bankp = st->prog + st->bank;
@@ -1772,6 +1786,10 @@ void __time_critical_func(emulate_dpcplus()) {
         if (pend) { dpcp_apply_write(pend & 0xFF, pend_v); pend = 0; }
         gpio_put_masked(DATA_PIN_MASK, (uint32_t)st->rv[off] << D0_PIN);
         SET_DATA_MODE_OUT;
+        // rare (0.85): with a fetcher marked stale the byte above may be old; the
+        // right one replaces it a few dozen cycles later, long before the 6507
+        // samples - checking first would cost every register read 8 cycles
+        if (st->stale) gpio_put_masked(DATA_PIN_MASK, dpcp_read_stale(off) << D0_PIN);
         lda_next = 0xFFFF;
         dpcp_read_post(st, off);          // AFTER the byte is on the bus
         while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
@@ -1786,24 +1804,36 @@ void __time_critical_func(emulate_dpcplus()) {
       }
       addr_prev = 0xFFFF;
     }
-    else {                                // console's cycle: held write, music
-      if (pend) { dpcp_apply_write(pend & 0xFF, pend_v); pend = 0; }
-      const uint32_t now = timer_hw->timerawl;
-      music_acc += now - music_last_us;   // unsigned: wraps correctly
-      music_last_us = now;
-      if (music_acc >= 50) {
-        // Bounded like the DPC loop's: realistically 0 or 1 tick, since the
-        // console's own cycles come thousands of times per frame.
-        uint32_t ticks = 0;
-        while (music_acc >= 50 && ticks < 16) { music_acc -= 50; ticks++; }
-        if (music_acc >= 50) music_acc = 0;           // fell far behind - resync
-        dpcp_music(st, ticks);
-      }
+    else {                                // console's cycle, or a glitch: wait only
       while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
       addr_prev = 0xFFFF;
     }
   }
 }
+
+// The DPC+ music generator, on CORE 0 (0.84). loop() calls this once a DPC+ game
+// has started and it never returns, as pokey_run(), ym_run() and sn76489_run() do
+// for their chips. Until 0.83 the bus loop on core 1 ran it in its A12-low branch.
+// On a 7800 the address bus shows a short A12-low glitch between two cycles; the
+// loop took each one for a console cycle, and a music tick computed there (100+
+// cycles on the RP2040) made it miss the next real access, so no DPC+ game started
+// on the RP2040 (DPCPCAP capture, 2026-12-14: the BNE operand of the game's RAM
+// clear loop never served, at the second tick). The oscillator is free-running, so
+// the ticks come from the microsecond timer: 50 us each, ~20 kHz as in Stella.
+// Core 0 writes only mctr[] and rv[5]; core 1 writes wave[] and mfreq[], which this
+// only reads (dpcplus.h, dpcp_music).
+static void dpcp_music_run(void) {
+  uint32_t last = time_us_32();
+  while (1) {
+    const uint32_t now = time_us_32();
+    uint32_t ticks = 0;
+    while ((uint32_t)(now - last) >= 50u && ticks < 16u) { last += 50u; ticks++; }
+    if ((uint32_t)(now - last) >= 50u) last = now;     // fell far behind - resync
+    if (ticks) dpcp_music(&dpcp_st, ticks);
+    __asm volatile ("" ::: "memory");   // core 1 changes mfreq/wave: reload each pass
+  }
+}
+
 
 // not_working_roms4: CART_TYPE_NORMALA78 and CART_TYPE_ABSOLUTE are just as
 // real a 7800/MARIA game as CART_TYPE_SUPERCART_RAM etc. (same tight DMA
@@ -8271,6 +8301,9 @@ void loop()
      // and never takes it back. It cannot collide with the two above - a
      // .s78 has no header, so it can declare neither a POKEY nor a YM.
      if (sn76489_enabled) sn76489_run();   // never returns
+     // 0.84: a DPC+ game hands core 0 its music generator and never takes it
+     // back - see dpcp_music_run().
+     if (cart_to_emulate == CART_TYPE_DPCP) dpcp_music_run();   // never returns
      // FA2 is the one cart type that gives core 0 work AFTER the game has
      // started, and it gets it precisely because it has neither chip: the two
      // calls above never return, so anything with a POKEY or a YM can never

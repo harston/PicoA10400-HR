@@ -87,8 +87,10 @@
 //     "(m_poly17[m_p17] >> 8) & 0xff"), not the single output bit the engine
 //     needs - matching it exactly would mean a ~393KB table (17 bits x 131071
 //     entries) instead of the 16KB one below. No cartridge in the library uses
-//     POKEY's RANDOM for anything but "does this value change" (chip presence
-//     detection), which the existing LFSR already satisfies.
+//     POKEY's RANDOM for its VALUE - only for chip presence detection, and
+//     that takes TWO properties, not one (0.83): the value must change while
+//     the chip runs, AND it must read $FF while SKCTL holds the chip in reset.
+//     The second one was missing until 0.83 - see pokey_read_reg().
 //
 //   - Two-tone mode (SKCTL bit 3) resets CHAN1's own timing correctly, but if
 //     CHAN1 is ALSO the low half of an active 16-bit join at that instant, the
@@ -686,6 +688,19 @@ void pokey_capture_write(uint32_t reg, uint8_t val) {
 // stays silent if the value never changes. Capturing writes alone is why 7800 XMAS
 // declared POKEY yet produced nothing.
 //
+// It was not enough either (0.83). The probe every 7800basic game with
+// "set pokeysupport on" runs at start-up - checkforpokey in 7800basic's
+// pokeysound.asm, copied into mksmith's POKEY engine - first writes SKCTL = 0
+// and then demands that RANDOM read $FF four times in a row, and only after
+// SKCTL = 3 that it read something else. A real POKEY in reset holds its 17-bit
+// shift register at all ones: MAME zeroes m_p17 on that SKCTL write
+// (pokey.cpp:1099) and poly17[0] >> 8 is $FF. Our LFSR ignored SKCTL, so the
+// probe failed on the very first read and such a game decided it had no POKEY:
+// 7800 XMAS (which falls back to TIA when pokeydetected is false) went silent
+// on hardware, and a game that probes $4000 and finds nothing is left writing
+// its music to $0450 instead. Retail games never probe, which is why Commando
+// and Ballblazer always played.
+//
 // always_inline is NOT decoration: called from several hot loops, GCC otherwise
 // outlines this into one copy in FLASH reached through a RAM veneer - the defect
 // patches 0.09/0.13 removed. check_hotpath.sh catches it if this is ever dropped.
@@ -704,6 +719,27 @@ static uint32_t pk_rand[2] = {0x1234, 0x1234};   // RANDOM generator, core 1 onl
 static inline __attribute__((always_inline)) uint8_t pokey_read_reg(uint32_t reg) {
   if ((reg & 0x0Fu) == 0x0A) {         // RANDOM - the register games probe
     uint32_t chip = (reg >> 4) & 1u;
+    // SKCTL bits 0-1 both clear = chip held in reset: the shift register is
+    // pinned at all ones and RANDOM reads $FF (0.83, see above). SKCTL reaches
+    // pokey_regs[] through pokey_capture_write() in this same loop, so the
+    // probe's "write SKCTL, read RANDOM" order is seen in order. Selected with
+    // a ternary between two .bss arrays for the reason pokey_capture_write()
+    // gives - a pointer table would land in flash. The LFSR does not advance
+    // while held, as a frozen chip's would not.
+    //
+    // A plain branch, measured against two alternatives on the RP2040 SuperGame
+    // loop (cycles from address sample to GPIO_OUT, tools/m0cyc.py table):
+    //                         0.82   this   __builtin_expect   branch-free mask
+    //   RANDOM, reset          45    41-42       41-42             66-67
+    //   RANDOM, running        45    55-56       56-57             66-67
+    //   other registers        25    29          29                25
+    // The reset read is the one the probe needs ON TIME - a late $FF is read by
+    // the CPU as whatever the bus still holds, and the probe fails again - so
+    // the branch-free form, which leaves every other path exactly as in 0.82,
+    // was rejected: 66 cycles is past the ~50 the YM2151 read path already
+    // proves on hardware in this loop.
+    volatile uint8_t *rf = chip ? pokey2_regs : pokey_regs;
+    if ((rf[0x0F] & POKEY_SK_RESET) == 0) return 0xFF;
     uint32_t r = pk_rand[chip];
     r = (r >> 1) | ((((r) ^ (r >> 5)) & 1u) << 16);
     pk_rand[chip] = r;

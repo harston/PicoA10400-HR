@@ -24,6 +24,14 @@
   the filters, the noise generators and two-tone mode. The result is checked against
   MAME's own POKEY clock by clock, not by ear._
 
+  _Games written with 7800basic look for the chip before they play: with the POKEY held
+  in reset, its random-number register has to read `$FF`. The emulated chip kept
+  producing random numbers instead, so those games concluded there was no POKEY and
+  stayed silent — **7800 XMAS** among them. It now answers as the chip does, on the
+  SuperGame and VersaBoard cartridges, where the cart answers POKEY reads at all; a
+  flat 32/48KB cartridge that probes for the chip still finds none. Confirmed on a PAL
+  7800._
+
 - **Both POKEYs, where a cartridge carries two**
   _Ten files in the library wire up **two** POKEY chips at once — the "Dual POKEY"
   demos. Only the first was emulated, so nine of them played half their parts and the
@@ -393,10 +401,14 @@
   logic follows Stella and is checked against Gopher2600: 1200 frames of each of the 22
   games, about 248 million bus bytes, not one different, music included._
 
-  _Confirmed on the Pico 2 board, each game as Gopher2600 shows it. On PicoA10400 the
-  first version answered the console too late — the RP2040 is the slower core — so the
-  loop was rebuilt to answer a register read as fast as a ROM byte; that version is not
-  yet confirmed on a console._
+  _Confirmed on both boards on a PAL 7800, each game as Gopher2600 shows it. PicoA10400
+  took longer: on it none of them started until the cart was made to record what it
+  actually put on the bus. On a 7800 the address lines briefly show another address
+  between two cycles at the same one; the loop took that for a console cycle, did its
+  music arithmetic there, and the slower RP2040 missed the next access. The music now
+  runs on the core that is idle during the game, and a rare write that lands where many
+  data fetchers point at once no longer holds up the bus — that one had scrambled
+  Bigger Bitmaps' later pictures._
 
 - **Atari 2600+ and 7800+: one game straight from the `/PLUS/` folder**
   _The 2600+ and 7800+ never run code from a cartridge: a reader in the console copies

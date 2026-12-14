@@ -59,17 +59,20 @@ extern int dpcp_test_break;
 
 // Harmony RAM layout used by the drivers (and by stage 3's ARM code later): the
 // display data 4 KB at 0xC00, the frequency table 1 KB at 0x1C00. Past the 8 KB of
-// Harmony RAM, 4 KB more for the pointer counts (dpcp_state.cnt, 0.81).
+// Harmony RAM, 8 KB more for the pointer masks (dpcp_state.who, 0.85), plus 2 bytes
+// to round that table up to a halfword: ram_table is a byte array and on the RP2040
+// it lies at an ODD address (0x20032a99 in 0.82) - a halfword access there faults
+// on the Cortex-M0+.
 #define DPCP_RAM_DISPLAY 0x0C00u
 #define DPCP_RAM_FREQ    0x1C00u
-#define DPCP_RAM_CNT     0x2000u
-#define DPCP_RAM_SIZE    0x3000u
+#define DPCP_RAM_WHO     0x2000u
+#define DPCP_RAM_SIZE    (0x4000u + 2u)
 
 typedef struct {
   const uint8_t *prog;     // the 6507 program, 6 banks of 4 KB
   uint8_t *disp;           // display data, 4 KB (read and written by the 6507)
   const uint8_t *freq;     // frequency table, 1 KB, 32-bit little-endian entries
-  uint8_t *cnt;            // 4 KB: how many pointers stand at each display address
+  uint16_t *who;           // 4096 masks: which of the 16 fetcher pointers stand here
   uint32_t bank;           // offset of the current bank within prog
   uint32_t rnd;            // 32-bit LFSR
   uint32_t frac_mask;      // DPCP_FRAC_JITTER or DPCP_FRAC_STABLE
@@ -81,6 +84,8 @@ typedef struct {
   uint8_t  top[8], bot[8];
   uint8_t  wave[3];        // waveform number per voice (7 bits, 32-byte waveforms)
   uint8_t  rv[0x28];       // what a read of register $00-$27 returns now (0.81)
+  uint8_t  fl[8];          // the window flag of each data fetcher, kept with rv[]
+  uint16_t stale;          // fetchers (bits as in who) whose rv[] may lag disp (0.85)
   uint8_t  param[8], param_ptr;
   uint8_t  fastfetch;      // FASTFETCH written with 0
   // Fast fetch: after the 6507 fetched $A9 (LDA #) from ROM at address A, the byte
@@ -130,50 +135,56 @@ DPCP_INLINE uint8_t dpcp_amplitude(const dpcp_state *st) {
                    st->disp[dpcp_sample_addr(st, 2)]);
 }
 
-// Pointer counts (0.81): cnt[a] is how many of the 19 display pointers - eight data
-// pointers, eight fractional pointers (frac >> 8), three music sample addresses -
-// stand at a. With it a display write knows from one byte whether anything besides
-// the writing fetcher reads what it wrote; scanning the pointers at every write took
-// 272 cycles on the RP2040, more than a 6507 cycle. Every pointer moves through
-// these three functions.
-DPCP_INLINE void dpcp_ptr_move(dpcp_state *st, uint32_t from, uint32_t to) {
+// Pointer masks (0.85): who[a] has bit i set when data fetcher i points at display
+// address a, and bit 8+i when fractional fetcher i (frac >> 8) does. A display
+// write then knows from one halfword WHICH other fetchers read what it wrote, and
+// only marks them stale (dpcp_disp_written); see dpcp_state.stale. 0.81-0.84 kept
+// a count there and, when it was non-zero, scanned all 16 pointers and recomputed
+// AMPLITUDE: ~300 cycles on the RP2040, which made the loop serve the next bytes
+// after their cycle had ended (Bigger Bitmaps, at each change of picture - the
+// --timing model in tools/dpcp_sim/replay.c). Every pointer moves through these
+// three functions.
+DPCP_INLINE void dpcp_ptr_move(dpcp_state *st, uint32_t from, uint32_t to, uint32_t bit) {
   if (DPCP_BROKEN(8)) return;
-  st->cnt[from]--;
-  st->cnt[to]++;
+  st->who[from] = (uint16_t)(st->who[from] & ~bit);
+  st->who[to] = (uint16_t)(st->who[to] | bit);
 }
 
 DPCP_INLINE void dpcp_set_ctr(dpcp_state *st, uint32_t i, uint32_t c) {
-  dpcp_ptr_move(st, st->ctr[i], c);
+  dpcp_ptr_move(st, st->ctr[i], c, 1u << i);
   st->ctr[i] = (uint16_t)c;
 }
 
 DPCP_INLINE void dpcp_set_frac(dpcp_state *st, uint32_t i, uint32_t f) {
-  dpcp_ptr_move(st, st->frac[i] >> 8, f >> 8);
+  dpcp_ptr_move(st, st->frac[i] >> 8, f >> 8, 0x100u << i);
   st->frac[i] = f;
 }
 
 // AMPLITUDE (rv[5]) is a sum of three samples. It depends only on the music
-// counters, the waveform numbers and the display data, so it is recomputed wherever
-// one of those changes - a music tick, WAVEFORMx, a display write at a sample address
-// (DFxPUSH, DFxWRITE; in stage 2 the copy functions). That is the same value Stella
-// computes at the read, which the host test checks byte for byte.
+// counters, the waveform numbers and the display data. It is recomputed at every
+// music tick (core 0, every 50 us) and at WAVEFORMx; a display write into a
+// waveform that is playing shows at the next tick, at most 50 us later. The host
+// test compares every AMPLITUDE read with Gopher2600 under exactly this rule.
 DPCP_INLINE void dpcp_amp_update(dpcp_state *st) {
   st->rv[5] = dpcp_amplitude(st);
 }
 
 // The read registers of fetcher i that follow its data pointer and window:
-// DFxDATA, DFxDATAW and (fetchers 0-3) DFxFLAG.
+// DFxDATA, DFxDATAW and (fetchers 0-3) DFxFLAG. Fresh again: not stale.
 DPCP_INLINE void dpcp_rv_fetcher(dpcp_state *st, uint32_t i) {
   const uint8_t d = st->disp[st->ctr[i]];
   const uint8_t fl = dpcp_flag(st, i);
   st->rv[0x08 + i] = d;
   st->rv[0x10 + i] = d & fl;
+  st->fl[i] = fl;
   if (i < 4) st->rv[0x20 + i] = fl;
+  st->stale = (uint16_t)(st->stale & ~(1u << i));
 }
 
-// DFxFRACDATA of fetcher i.
+// DFxFRACDATA of fetcher i. Fresh again: not stale.
 DPCP_INLINE void dpcp_rv_frac(dpcp_state *st, uint32_t i) {
   st->rv[0x18 + i] = st->disp[st->frac[i] >> 8];
+  st->stale = (uint16_t)(st->stale & ~(0x100u << i));
 }
 
 // RANDOM0NEXT, RANDOM0PRIOR (both: the byte after the step) and RANDOM1-3.
@@ -186,22 +197,32 @@ DPCP_INLINE void dpcp_rv_rand(dpcp_state *st) {
   st->rv[4] = (uint8_t)(r >> 24);
 }
 
-// Display data byte a was written and cnt[a] says another pointer stands there:
-// every fetcher pointing at it now reads something else, and so may AMPLITUDE. The
-// slow path - the writes that need it are rare (4 of the 22 stage-1 images, at most
-// 612 times in 1200 frames).
-DPCP_INLINE void dpcp_disp_written(dpcp_state *st, uint32_t a) {
-  if (DPCP_BROKEN(6)) { dpcp_amp_update(st); return; }
+// A display byte was written where the fetchers in mask m (bits as in who[]) point:
+// their rv[] entries are stale now. Refreshing them here would cost up to ~100
+// cycles on the RP2040 (one such write hits up to 14 fetchers at once in the stage-1
+// images) on the response path of the next access, so they are only marked: a
+// register read of a stale fetcher takes its byte from disp (dpcp_read_value), and
+// the loop refreshes stale fetchers one at a time where it has time
+// (dpcp_refresh_stale). Rare: 4 of the 22 stage-1 images, at most 612 times in 1200
+// frames.
+DPCP_INLINE void dpcp_disp_written(dpcp_state *st, uint32_t m) {
+  if (DPCP_BROKEN(6)) return;
+  st->stale = (uint16_t)(st->stale | m);
+}
+
+// One stale fetcher brought up to date (the lowest one); the loop calls this after
+// a ROM byte is out, when nothing else is pending.
+DPCP_INLINE void dpcp_refresh_stale(dpcp_state *st) {
+  const uint32_t m = st->stale;
   for (uint32_t j = 0; j < 8; j++) {
-    if (st->ctr[j] == a) dpcp_rv_fetcher(st, j);
-    if ((st->frac[j] >> 8) == a) dpcp_rv_frac(st, j);
+    if (m & (1u << j)) { dpcp_rv_fetcher(st, j); return; }
+    if (m & (0x100u << j)) { dpcp_rv_frac(st, j); return; }
   }
-  dpcp_amp_update(st);
 }
 
 // image/len: the file as loaded (32 KB with the driver; 29 KB without, as Stella
 // accepts - then there is no driver to look at and the mask stays "jitter").
-// ram: 8 KB of Harmony RAM plus 4 KB for cnt (DPCP_RAM_SIZE). Same reset as
+// ram: 8 KB of Harmony RAM plus 8 KB (+2) for who (DPCP_RAM_SIZE). Same reset as
 // Stella's setInitialState().
 static inline void dpcp_init(dpcp_state *st, const uint8_t *image, uint32_t len, uint8_t *ram) {
   const uint32_t drv = len > 29u * 1024u ? len - 29u * 1024u : 0;   // 3072 for a 32 KB file
@@ -209,15 +230,17 @@ static inline void dpcp_init(dpcp_state *st, const uint8_t *image, uint32_t len,
   st->prog = image + drv;
   st->disp = ram + DPCP_RAM_DISPLAY;
   st->freq = ram + DPCP_RAM_FREQ;
-  st->cnt = ram + DPCP_RAM_CNT;
+  st->who = (uint16_t *)(((uintptr_t)ram + DPCP_RAM_WHO + 1u) & ~(uintptr_t)1u);
   memset(ram, 0, DPCP_RAM_SIZE);
   memcpy(ram + DPCP_RAM_DISPLAY, st->prog + 24u * 1024u, 5u * 1024u);   // display + frequencies
   st->bank = 5u * 4096u;                                                // DPC+ starts in bank 5
   st->rnd = DPCP_RANDOM_INIT;
   st->frac_mask = (drv && dpcp_driver_is_stable(image, drv)) ? DPCP_FRAC_STABLE : DPCP_FRAC_JITTER;
   st->lda_next = 0xFFFF;
-  for (uint32_t i = 0; i < 8; i++) { st->cnt[st->ctr[i]]++; st->cnt[st->frac[i] >> 8]++; }
-  for (uint32_t k = 0; k < 3; k++) st->cnt[dpcp_sample_addr(st, k)]++;
+  for (uint32_t i = 0; i < 8; i++) {
+    st->who[st->ctr[i]] = (uint16_t)(st->who[st->ctr[i]] | (1u << i));
+    st->who[st->frac[i] >> 8] = (uint16_t)(st->who[st->frac[i] >> 8] | (0x100u << i));
+  }
   for (uint32_t i = 0; i < 8; i++) { dpcp_rv_fetcher(st, i); dpcp_rv_frac(st, i); }
   dpcp_rv_rand(st);
   dpcp_amp_update(st);                 // rv[6], rv[7], rv[0x24-0x27] stay 0
@@ -242,10 +265,19 @@ DPCP_INLINE uint8_t dpcp_read_compute(const dpcp_state *st, uint32_t r) {
   return (f == 4 && i < 4) ? dpcp_flag(st, i) : 0;                // DFxFLAG
 }
 
+// A read of a register whose fetcher may be stale: its byte from disp.
+DPCP_INLINE uint8_t dpcp_read_fresh(const dpcp_state *st, uint32_t r) {
+  const uint32_t f = r >> 3, i = r & 7;
+  if (f == 1 && (st->stale & (1u << i))) return st->disp[st->ctr[i]];
+  if (f == 2 && (st->stale & (1u << i))) return st->disp[st->ctr[i]] & st->fl[i];
+  if (f == 3 && (st->stale & (0x100u << i))) return st->disp[st->frac[i] >> 8];
+  return st->rv[r];
+}
+
 // A read of register r ($00-$27): the byte for the bus. No state changes here, so
 // the caller can put it on the bus first and call dpcp_read_post() afterwards.
 DPCP_INLINE uint8_t dpcp_read_value(const dpcp_state *st, uint32_t r) {
-  return st->rv[r];
+  return st->stale ? dpcp_read_fresh(st, r) : st->rv[r];
 }
 
 // What the read of register r does once its byte is on the bus.
@@ -286,7 +318,8 @@ DPCP_INLINE void dpcp_write(dpcp_state *st, uint32_t r, uint8_t v) {
     const uint32_t a = st->ctr[i];
     st->disp[a] = v;
     dpcp_set_ctr(st, i, (a + 1) & 0x0FFF);
-    if (st->cnt[a]) dpcp_disp_written(st, a);                     // the others at a
+    const uint32_t m = st->who[a];                                // the others at a
+    if (m) dpcp_disp_written(st, m);
   } else {
     switch (f) {
       case 0x0:                                                   // DFxFRACLOW
@@ -311,13 +344,10 @@ DPCP_INLINE void dpcp_write(dpcp_state *st, uint32_t r, uint8_t v) {
             if (v == 0) st->param_ptr = 0;
             else if (v >= 254) st->callfn_arm++;
             break;
-          case 5: case 6: case 7: {                               // WAVEFORM0-2
-            const uint32_t old = dpcp_sample_addr(st, i - 5);
+          case 5: case 6: case 7:                                 // WAVEFORM0-2
             st->wave[i - 5] = v & 0x7F;
-            dpcp_ptr_move(st, old, dpcp_sample_addr(st, i - 5));
             dpcp_amp_update(st);
             break;
-          }
           default: break;
         }
         break;
@@ -325,8 +355,9 @@ DPCP_INLINE void dpcp_write(dpcp_state *st, uint32_t r, uint8_t v) {
         const uint32_t a = (st->ctr[i] - 1) & 0x0FFF;
         dpcp_set_ctr(st, i, a);
         st->disp[a] = v;
-        if (st->cnt[a] > 1) dpcp_disp_written(st, a);             // fetcher i included
-        else dpcp_rv_fetcher(st, i);
+        const uint32_t m = st->who[a] & ~(1u << i);                // the others at a
+        if (m) dpcp_disp_written(st, m);
+        dpcp_rv_fetcher(st, i);
         break;
       }
       case 0x9:
@@ -356,13 +387,18 @@ DPCP_INLINE void dpcp_hotspot(dpcp_state *st, uint32_t off) {
   if (off >= 0x0FF6 && off <= 0x0FFB) st->bank = (off - 0x0FF6) << 12;
 }
 
-// The music generator advanced by n ticks of its 20 kHz oscillator.
+// The music generator advanced by n ticks of its 20 kHz oscillator. Since 0.84 the
+// cartridge calls this on CORE 0 (dpcp_music_run() in the .ino), not in the bus
+// loop: on a 7800 the address bus shows a short A12-low glitch between cycles, the
+// loop took each glitch for a console cycle, and a music tick computed there (100+
+// cycles on the RP2040) made it miss the next real access - measured with the
+// DPCPCAP capture, 2026-12-14. Core 0 writes only mctr[] and rv[5]; core 1 writes
+// wave[] and mfreq[], which core 0 only reads, so the two cores share no
+// read-modify-write.
 DPCP_INLINE void dpcp_music(dpcp_state *st, uint32_t n) {
-  for (uint32_t k = 0; k < 3; k++) {
-    const uint32_t old = dpcp_sample_addr(st, k);
-    st->mctr[k] += st->mfreq[k] * n;
-    dpcp_ptr_move(st, old, dpcp_sample_addr(st, k));
-  }
+  st->mctr[0] += st->mfreq[0] * n;
+  st->mctr[1] += st->mfreq[1] * n;
+  st->mctr[2] += st->mfreq[2] * n;
   dpcp_amp_update(st);
 }
 
