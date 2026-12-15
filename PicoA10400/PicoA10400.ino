@@ -7927,6 +7927,10 @@ void AtariMenu(int tipo) { // 1=start,2=next page, 3=prev page, 4=dir up
 // WITH a /PLUS/ candidate waits: a 2600+/7800+ reader finds the slot empty on its
 // first reads and takes the game on a later one, and on a real console the
 // cartridge is switched on before the console anyway (upstream README, NOTE 2).
+// Since 0.86 the cartridge attaches only after the 200 ms wait in setup() (see
+// TinyUSBDevice.attach() there), so a host now gets ~800 ms of this window, not
+// ~1000 - still above the 500 ms real hosts need. Measured from power-on on
+// purpose: a console-powered /PLUS/ start keeps the timing it had.
 #define PLUS_HOST_WAIT_MS 1000
 
 static char plus_name[MAX_NAME_LEN];   // the file plus_scan() picked, name only
@@ -8155,6 +8159,8 @@ static void audt_quiet(void) {
 #endif
 
 void setup() {
+  // 0.86: off the bus until the drive is in the configuration - see attach() below.
+  TinyUSBDevice.detach();
     vreg_set_voltage(VREG_VOLTAGE_1_15); // set to 1_15 or 1_20 if you experience some glitches
   //delay(10); // to stabilize voltage
   set_sys_clock_khz(250000, true); // settled in compiler IDE as 250mhz overclocked
@@ -8201,6 +8207,17 @@ void setup() {
    usb_msc.setUnitReady(true);
 
    usb_msc.begin();
+
+  // 0.86: connect only now. The core starts USB before setup() with the serial
+  // port alone, and the drive is added just above - after the file system mount,
+  // /CONFIG.TXT, the /PLUS/ scan and the 200 ms wait. macOS reads the
+  // configuration within that time and keeps it: measured 2026-12-15, the Mac
+  // held a 75-byte configuration (CDC only) while the cart itself answered
+  // GET_DESCRIPTOR with 98 bytes and interface 2 = mass storage, and a USB reset
+  // from the Mac brought the drive up. TinyUSBDevice.mounted() is no test for
+  // this: the Mac sent SET_CONFIGURATION ~1 s after boot, long after that check.
+  // Detached since the top of setup(), the host sees one configuration only.
+  TinyUSBDevice.attach();
 
   // (0.78: the file system on the flash is mounted at the top of setup() now.)
 

@@ -422,6 +422,16 @@
   _Confirmed on an ordinary PAL 7800 with both boards: the game starts instead of the
   menu. Not yet tried on a 2600+ or 7800+, which is what it is for._
 
+- **The USB drive shows up on a Mac**
+  _On a Mac the cart appeared as a serial port only and its drive never mounted, so
+  there was no way to copy ROMs onto it; Windows and Linux were fine. The cart had been
+  describing itself to the computer before the drive was ready, and macOS keeps the
+  first description it reads. The cart now joins the USB bus only once the drive is
+  part of it._
+
+  _Confirmed on a Mac with both boards. The drive still appears on Windows, and a
+  `/PLUS/` game still starts on a PAL 7800._
+
 - **Easier browsing**
   - _The listing is sorted: directories first, then alphabetically._
   - _Subdirectories no longer vanish in folders holding hundreds of files._
