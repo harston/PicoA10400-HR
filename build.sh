@@ -308,6 +308,22 @@ if [[ $# -ne 1 ]]; then
   exit 1
 fi
 
+# One release number, FW_VERSION, in both sketches (10.88 on): it is what the menu
+# header shows and what Changelog.txt and patches/ call the release. Two sketches
+# carrying two numbers is exactly the drift the constant exists to prevent, so stop.
+fw_version_of() {
+  sed -n 's/^#define FW_VERSION "\(.*\)".*/\1/p' "$REPO_ROOT/$1"
+}
+FW_VERSION_A="$(fw_version_of PicoA10400/PicoA10400.ino)"
+FW_VERSION_2="$(fw_version_of Pico2A10400/Pico2A10400.ino)"
+if [[ -z "$FW_VERSION_A" || "$FW_VERSION_A" != "$FW_VERSION_2" ]]; then
+  echo "ERROR: FW_VERSION differs between the sketches:" >&2
+  echo "  PicoA10400/PicoA10400.ino   '${FW_VERSION_A}'" >&2
+  echo "  Pico2A10400/Pico2A10400.ino '${FW_VERSION_2}'" >&2
+  exit 1
+fi
+echo "Firmware version ${FW_VERSION_A}"
+
 TARGET_LOWER="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
 NTSC=0
 PICO2_16MB=0 # 1 = build Pico2A10400 for a 16MB RP2350A clone, not a 4MB Pico 2

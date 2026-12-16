@@ -571,7 +571,17 @@ char direntry_isdir[85]; // 1 if filelist[n] is a directory, 0 if a regular file
 #define DIRENT_UNUSABLE 0x01
 #define DIRENT_ARM      0x02
 char direntry_flags[85];
-#define MENU_FOOTER_TEXT "AOTTAv01 HR9" // 12 chars: the menu kernel renders exactly 12 per row
+// The firmware version: the one number of a release. The menu shows it, and it names
+// the release everywhere else too (Changelog.txt, patches/, the fork). Same value in
+// both sketches - build.sh refuses to build when they differ. "10" carries on the
+// "v10" the menu header showed from 0.70 to 0.87; the release after 0.87 is 10.88.
+#define FW_VERSION "10.88"
+// Footer of the 12-column menu (MENU32 0 only: the 32-column menu draws its own, and
+// this text, though still written to the status window, is never shown there). The
+// kernel renders exactly 12 characters, so it is padded to 12 - a shorter text would
+// leave stray glyphs. No board name: the font has no lowercase and draws '-' as a low bar.
+#define MENU_FOOTER_TEXT FW_VERSION " AOTTA "
+static_assert(sizeof(MENU_FOOTER_TEXT) - 1 == 12, "MENU_FOOTER_TEXT must be exactly 12 characters");
 // Stand-in name for a directory entry whose real name does not fit in MAX_NAME_LEN.
 // 12 chars, uppercase only: the row shows exactly 12 and the font has no lowercase.
 #define MENU_LONGNAME_TEXT "NAME TOO LNG"
@@ -655,9 +665,14 @@ char menu_ram[1024];	// < NUM_DIR_ITEMS * 12 (85 max)
 static menu32_page_map menu32_map;    // where each row's code sits, for the marquee
 static int menu32_page = 0;           // page on screen
 static int menu32_pages = 0;          // index of the last page
-// What the root directory shows instead of a bare "/". Exactly 32 characters,
-// the width of a row; the 12-character MENU_FOOTER_TEXT is the 12-column menu's.
-#define MENU32_VERSION_TEXT "PicoA10400-HR v10   (AOTTA v1.0)"
+// What the root directory shows instead of a bare "/": the board, our version and
+// the upstream release this fork is built on. The base is pinned to the right edge
+// (menu32_pad_line), so a longer version cannot cut it off, and the static_assert
+// stops the build rather than let the row be truncated.
+#define MENU32_VERSION_LEFT  "PicoA10400-HR " FW_VERSION
+#define MENU32_VERSION_RIGHT "(AOTTA 1.0)"
+static_assert(sizeof(MENU32_VERSION_LEFT) - 1 + 1 + sizeof(MENU32_VERSION_RIGHT) - 1 <= MENU32_COLS,
+              "version header does not fit in one 32-column row");
 static char menu32_header_text[MENU32_COLS + 1];
 static char menu32_footer_text[MENU32_COLS + 1];
 // Core 1 -> core 0. The kernel writes a command byte to $1FE6 and reports the
@@ -817,6 +832,21 @@ retry:
 #define ACT_BANK7_AT_E000 0x1C000   // file half served at $E000-$FFFF
 #define ACT_BANK7_AT_8000 0x1E000   // file half served at $8000-$9FFF
 #define ACT_A13           0x2000    // A13 flip applied inside the 16K windows
+// 0.87: the bank-select write is recognised at $FF80-$FF8F only - the window MAME's
+// a78_rom_act_device::write_40xx decodes, and the only one either game writes to
+// (STA $FF80 and STA $FF80,X; checked in both images). Until 0.86 any RW-low
+// sample in $E000-$FFFF counted, and the loop takes the bank again on every pass
+// through a write, so the last sample wins. Where RW rises later than the address
+// moves on, the last sample of a write - the bank select itself or any RAM write -
+// is the NEXT fetch, usually code in $E000-$FFFF, and the bank jumped to its A2-A0.
+// That fits an AtariAge tester's RP2350 board exactly: both games ran their code
+// (fixed banks) with the picture of a wrong bank - Double Dragon's levels, Rampage
+// from its title on - while on our boards both run. Neither game has code at
+// $FF8x ($FF fill in one, signature in the other), so such a sample no longer
+// moves the bank or releases the data lines. Two constants in the existing compare,
+// so the loop's registers and read paths stay as they were.
+#define ACT_WRITE_MASK    (RW_PIN_MASK | A15_PIN_MASK | A14_PIN_MASK | A13_PIN_MASK | 0x1FF0)  // + A12-A4
+#define ACT_WRITE_MATCH   (A15_PIN_MASK | A14_PIN_MASK | A13_PIN_MASK | 0x1F80)                // $FF8x, RW low
 
 // Shaped like emulate_supercart_ef(): one gpio_get_all() per pass, bit tests
 // instead of range compares, and the data lines left driven (rom_in_use) rather
@@ -856,8 +886,7 @@ void __time_critical_func(emulate_activision()) {
                         // both games banked away from their own code mid-frame
                         // (Double Dragon went black, Rampage showed only noise).
                         rawaddr = gpio_get_all();
-                        if ((rawaddr & (RW_PIN_MASK | A15_PIN_MASK | A14_PIN_MASK | A13_PIN_MASK))
-                              == (A15_PIN_MASK | A14_PIN_MASK | A13_PIN_MASK)) {
+                        if ((rawaddr & ACT_WRITE_MASK) == ACT_WRITE_MATCH) {   // 0.87: $FF8x only
                             SET_DATA_MODE_IN;
                             rom_in_use = 0;
                             bank = (rawaddr & 7) * 0x4000;
@@ -7486,7 +7515,10 @@ static const char *menu32_build_header(void) {
   const char *p = path;
   int len;
 
-  if (path[0] == '/' && path[1] == 0) p = MENU32_VERSION_TEXT;  // root: the version
+  if (path[0] == '/' && path[1] == 0) {   // root: the version, see MENU32_VERSION_LEFT
+    menu32_pad_line(menu32_header_text, MENU32_VERSION_LEFT, MENU32_VERSION_RIGHT);
+    return menu32_header_text;
+  }
   len = (int)strlen(p);
   if (len > MENU32_COLS) p += len - MENU32_COLS;
   menu32_pad_line(menu32_header_text, p, 0);

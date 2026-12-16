@@ -432,6 +432,27 @@
   _Confirmed on a Mac with both boards. The drive still appears on Windows, and a
   `/PLUS/` game still starts on a PAL 7800._
 
+- **Double Dragon and Rampage: the bank switches only where the cartridge decodes it**
+  _These two Activision carts change their graphics bank when the game writes to one
+  small window, `$FF80-$FF8F`. The cart had been taking a write-like signal anywhere
+  in the top 8KB as a bank switch. On one tester's cartridge the game played on while
+  the level backgrounds turned to garbage, and a stray signal of that kind is the
+  likely cause. The cart now listens to that window only, as the real cartridge and
+  MAME do._
+
+  _Checked on a PAL 7800 with both boards: both games still run. Whether it cures the
+  cartridge that showed the garbage is not confirmed yet. Both games need a two-button
+  7800 controller to punch and kick: with a one-button 2600 joystick the character
+  walks but does not fight, on any cartridge._
+
+- **The menu tells you which firmware is on the cart**
+  _At the top level the header now reads `PicoA10400-HR 10.88  (AOTTA 1.0)`
+  (`Pico2A10400-HR` on the Pico 2 board): the board, this fork's release and the
+  upstream release it is built on. Every earlier build said `v10`, so a photo of the
+  screen could not tell one release from another. The numbering carries on from
+  there: `10` is that `v10`, `.88` counts the releases, and this is the one after
+  0.87._
+
 - **Easier browsing**
   - _The listing is sorted: directories first, then alphabetically._
   - _Subdirectories no longer vanish in folders holding hundreds of files._
