@@ -54,82 +54,10 @@ bool fs_changed;
 
 #define a7800    0   // 1 for 7800 menu, 0 for 2600
 
-// Pico pin usage definitions
-
-#define A0_PIN    0
-#define A1_PIN    1
-#define A2_PIN    2
-#define A3_PIN    3
-#define A4_PIN    4
-#define A5_PIN    5
-#define A6_PIN    6
-#define A7_PIN    7
-#define A8_PIN    8
-#define A9_PIN    9
-#define A10_PIN  10
-#define A11_PIN  11
-#define A12_PIN  12
-#define A13_PIN  13
-#define A14_PIN  14
-#define A15_PIN  15
-#define D0_PIN   16
-#define D1_PIN   17
-#define D2_PIN   18
-#define D3_PIN   19
-#define D4_PIN   20
-#define D5_PIN   21
-#define D6_PIN   22
-#define D7_PIN   23
-#define HALT_PIN 24
-#define RW_PIN   26
-#define CLK_PIN  27
-#define IRQ_PIN  28
-
-// Pico pin usage masks
-#define A0_PIN_MASK     0x00000001L //gpio 0
-#define A1_PIN_MASK     0x00000002L
-#define A2_PIN_MASK     0x00000004L
-#define A3_PIN_MASK     0x00000008L
-#define A4_PIN_MASK     0x00000010L
-#define A5_PIN_MASK     0x00000020L
-#define A6_PIN_MASK     0x00000040L
-#define A7_PIN_MASK     0x00000080L
-#define A8_PIN_MASK     0x00000100L
-#define A9_PIN_MASK     0x00000200L
-#define A10_PIN_MASK    0x00000400L
-#define A11_PIN_MASK    0x00000800L
-#define A12_PIN_MASK    0x00001000L  //  
-#define A13_PIN_MASK    0x00002000L  //  
-#define A14_PIN_MASK    0x00004000L  //  
-#define A15_PIN_MASK    0x00008000L  //  
-#define D0_PIN_MASK     0x00010000L
-#define D1_PIN_MASK     0x00020000L
-#define D2_PIN_MASK     0x00040000L
-#define D3_PIN_MASK     0x00080000L
-#define D4_PIN_MASK     0x00100000L  // gpio 20
-#define D5_PIN_MASK     0x00200000L
-#define D6_PIN_MASK     0x00400000L
-#define D7_PIN_MASK     0x00800000L //gpio 23
-#define HALT_PIN_MASK   0x01000000L //gpio 24
-#define LED_PIN_MASK    0x02000000L //gpio 25
-#define RW_PIN_MASK     0x04000000L //gpio 26
-#define CLK_PIN_MASK    0x08000000L //gpio 27
-#define IRQ_PIN_MASK    0x10000000L //gpio 28
-
-
-// Aggregate Pico pin usage masks
-#define ALL_GPIO_MASK  	0x1FFFFFFFL
-#define BUS_PIN_MASK    0x0000FFFFL
-#define BUS_H_PIN_MASK  0x0000E000L
-#define DATA_PIN_MASK   0x00FF0000L
-#define STATUS_PIN_MASK 0x1D000000L
-#define READ_PIN_MASK    (A14_PIN_MASK | A15_PIN_MASK | RW_PIN_MASK)  //gpio 27
-
-#define ALWAYS_IN_MASK  (BUS_PIN_MASK | STATUS_PIN_MASK)
-#define ALWAYS_OUT_MASK (DATA_PIN_MASK)
-
-#define SET_DATA_MODE_OUT   gpio_set_dir_out_masked(DATA_PIN_MASK)
-#define SET_DATA_MODE_IN    gpio_set_dir_in_masked(DATA_PIN_MASK)
+// Pins, masks and the raw-sample -> address macros: board_config.h (the one
+// file that differs between Pico2A10400 and Pico2A10400B; PicoA10400 keeps
+// its own pins there too).
+#include "board_config.h"
 
 // --- Bankset (7800): HALT ---------------------------------------------------
 // BANKSET_HAS_HALT says whether the console's HALT line physically reaches this
@@ -575,7 +503,7 @@ char direntry_flags[85];
 // the release everywhere else too (Changelog.txt, patches/, the fork). Same value in
 // both sketches - build.sh refuses to build when they differ. "10" carries on the
 // "v10" the menu header showed from 0.70 to 0.87; the release after 0.87 is 10.88.
-#define FW_VERSION "10.88"
+#define FW_VERSION "10.89"
 // Footer of the 12-column menu (MENU32 0 only: the 32-column menu draws its own, and
 // this text, though still written to the status window, is never shown there). The
 // kernel renders exactly 12 characters, so it is padded to 12 - a shorter text would
@@ -747,11 +675,11 @@ void exit_cartridge(uint32_t addr, uint32_t addr_prev){
          
   gpio_put_masked(DATA_PIN_MASK,0xEA<<D0_PIN);    // (NOP) or data for SWCHB
 	SET_DATA_MODE_OUT;
-	while ((gpio_get_all()&BUS_PIN_MASK) == addr);
+	while (CART_ADDR_BUS(gpio_get_all()) == addr);
 
-	addr = gpio_get_all()&BUS_PIN_MASK;
+	addr = CART_ADDR_BUS(gpio_get_all());
 	 gpio_put_masked(DATA_PIN_MASK,0x00<<D0_PIN); // (BRK)
-  while ((gpio_get_all()&BUS_PIN_MASK) == addr);
+  while (CART_ADDR_BUS(gpio_get_all()) == addr);
 }
 ////////////////////////////////////////////////////////////////////////////////////
 //                    reboot CARTRIDGE
@@ -789,19 +717,19 @@ void reboot_cartridge(uint32_t addr, uint32_t addr_prev){
   // cycle count on a Cortex-M33.
   if (__builtin_expect(plus_autostart, 0)) return;   // unlikely: keeps the rest inlined whole
 retry:
-  while(!(addr=gpio_get_all()&BUS_PIN_MASK) & 0x1000);
+  while(!(addr=CART_ADDR_BUS(gpio_get_all())) & 0x1000);
   reboot_put(0x6c<<D0_PIN);    // (NOP) or data for SWCHB
 	SET_DATA_MODE_OUT;
-	while ((gpio_get_all()&BUS_PIN_MASK) == addr);
+	while (CART_ADDR_BUS(gpio_get_all()) == addr);
   
-  addr = gpio_get_all()&BUS_PIN_MASK;
+  addr = CART_ADDR_BUS(gpio_get_all());
 	 reboot_put(0xfc<<D0_PIN); // (BRK)
  
-  while ((gpio_get_all()&BUS_PIN_MASK) == addr);
+  while (CART_ADDR_BUS(gpio_get_all()) == addr);
    
    reboot_put(0xff<<D0_PIN); // (BRK)
-  while ((gpio_get_all()&BUS_PIN_MASK) == addr);
-  //if ((gpio_get_all()&BUS_PIN_MASK) != 0xfffc) goto retry;
+  while (CART_ADDR_BUS(gpio_get_all()) == addr);
+  //if (CART_ADDR_BUS(gpio_get_all()) != 0xfffc) goto retry;
 }
 
 ////////////////////////////////////////////////////////////////////////////
@@ -845,8 +773,8 @@ retry:
 // $FF8x ($FF fill in one, signature in the other), so such a sample no longer
 // moves the bank or releases the data lines. Two constants in the existing compare,
 // so the loop's registers and read paths stay as they were.
-#define ACT_WRITE_MASK    (RW_PIN_MASK | A15_PIN_MASK | A14_PIN_MASK | A13_PIN_MASK | 0x1FF0)  // + A12-A4
-#define ACT_WRITE_MATCH   (A15_PIN_MASK | A14_PIN_MASK | A13_PIN_MASK | 0x1F80)                // $FF8x, RW low
+#define ACT_WRITE_MASK    (RW_PIN_MASK | A15_PIN_MASK | A14_PIN_MASK | A13_PIN_MASK | CART_PHYS13(0x1FF0))  // + A12-A4
+#define ACT_WRITE_MATCH   (A15_PIN_MASK | A14_PIN_MASK | A13_PIN_MASK | CART_PHYS13(0x1F80))   // $FF8x, RW low
 
 // Shaped like emulate_supercart_ef(): one gpio_get_all() per pass, bit tests
 // instead of range compares, and the data lines left driven (rom_in_use) rather
@@ -861,15 +789,15 @@ void __time_critical_func(emulate_activision()) {
   // never be reproduced. Core 0 (USB/menu) is unaffected; this function never
   // returns, so nothing needs restoring.
   __asm volatile ("cpsid i" ::: "memory");   // plain CPSID: no CMSIS dependency
-      uint32_t bank=0, addr=0, rawaddr=0;
+      uint32_t bank=0, addr=0; bus_raw_t rawaddr=0;
       uint8_t rom_in_use=1;
 
       while (1) {
         rawaddr = gpio_get_all();
-        addr = rawaddr & BUS_PIN_MASK;
-        if (addr & A15_PIN_MASK) {
-            if (addr & A14_PIN_MASK) {
-                if (addr & A13_PIN_MASK) {                 // $E000-$FFFF: fixed half of bank 7
+        addr = CART_ADDR_BUS(rawaddr);
+        if (addr & 0x8000) {
+            if (addr & 0x4000) {
+                if (addr & 0x2000) {                 // $E000-$FFFF: fixed half of bank 7
                     sio_hw->gpio_out = (uint32_t)rom_table[(addr & 0x1fff) + ACT_BANK7_AT_E000] << D0_PIN;
                     rawaddr = gpio_get_all() & READ_PIN_MASK;
                     if (rawaddr == READ_PIN_MASK) {
@@ -889,7 +817,7 @@ void __time_critical_func(emulate_activision()) {
                         if ((rawaddr & ACT_WRITE_MASK) == ACT_WRITE_MATCH) {   // 0.87: $FF8x only
                             SET_DATA_MODE_IN;
                             rom_in_use = 0;
-                            bank = (rawaddr & 7) * 0x4000;
+                            bank = (CART_ADDR13(rawaddr) & 7) * 0x4000;
                         }
                     }
                 } else {                                   // $C000-$DFFF: switchable bank
@@ -903,7 +831,7 @@ void __time_critical_func(emulate_activision()) {
                     }
                 }
             } else {
-                if (addr & A13_PIN_MASK) {                 // $A000-$BFFF: switchable bank
+                if (addr & 0x2000) {                 // $A000-$BFFF: switchable bank
                     sio_hw->gpio_out = (uint32_t)rom_table[((addr & 0x3fff) ^ ACT_A13) + bank] << D0_PIN;
                 } else {                                   // $8000-$9FFF: fixed half of bank 7
                     sio_hw->gpio_out = (uint32_t)rom_table[(addr & 0x1fff) + ACT_BANK7_AT_8000] << D0_PIN;
@@ -917,7 +845,7 @@ void __time_critical_func(emulate_activision()) {
                 }
             }
         } else {
-            if (addr & A14_PIN_MASK) {                     // $4000-$7FFF: bank 6
+            if (addr & 0x4000) {                     // $4000-$7FFF: bank 6
                 sio_hw->gpio_out = (uint32_t)rom_table[((addr & 0x3fff) ^ ACT_A13) + 0x18000] << D0_PIN;
                 rawaddr = gpio_get_all() & (RW_PIN_MASK | A14_PIN_MASK);
                 if (rawaddr == (RW_PIN_MASK | A14_PIN_MASK)) {
@@ -954,7 +882,7 @@ void __time_critical_func(emulate_supercart_ef()) {
   // never be reproduced. Core 0 (USB/menu) is unaffected; this function never
   // returns, so nothing needs restoring.
   __asm volatile ("cpsid i" ::: "memory");   // plain CPSID: no CMSIS dependency
-      uint32_t addr=0, addr_prev=0, rawaddr=0;
+      uint32_t addr=0, addr_prev=0; bus_raw_t rawaddr=0;
       uint8_t rom_in_use=1;
       // Bank-number mask derived from the real ROM size - see the identical
       // comment in emulate_supercart_ram() for the full reasoning and sources.
@@ -986,11 +914,11 @@ void __time_critical_func(emulate_supercart_ef()) {
       while (1) {    // Get address
              // Get address
         rawaddr = gpio_get_all();
-        addr = rawaddr & BUS_PIN_MASK;
+        addr = CART_ADDR_BUS(rawaddr);
         // Check for A15
-        if (addr & A15_PIN_MASK) {
+        if (addr & 0x8000) {
             // Check for A14
-            if (addr & A14_PIN_MASK) {
+            if (addr & 0x4000) {
                 // Set the data on the bus for the fixed last bank
                 sio_hw->gpio_out = (uint32_t)top[addr] << D0_PIN;  // v0.13: D0-D7 are the only outputs in 7800 modes
                 rawaddr = gpio_get_all() & READ_PIN_MASK;
@@ -1029,10 +957,10 @@ void __time_critical_func(emulate_supercart_ef()) {
                         // in Krok 18. Note the 2600 paths in setup1() have always used
                         // this shape ("while (addr unchanged) { data_prev = data; ... }");
                         // only the 7800 SuperGame paths were missing it.
-                        uint32_t last = gpio_get_all(), cur;
+                        bus_raw_t last = gpio_get_all(), cur;
                         for (uint32_t g = 0; g < 64; g++) {
                             cur = gpio_get_all();
-                            if ((cur & BUS_PIN_MASK) != addr) break;
+                            if (CART_ADDR_BUS(cur) != addr) break;
                             last = cur;
                         }
                         bank_ptr = rom_table + ((last >> D0_PIN) & sc_bank_mask)*0x4000;  // was & 0xf - see the mask comment above
@@ -1084,7 +1012,7 @@ void __time_critical_func(emulate_supercart_ram()) {
       // v0.13 (P1): romLen is volatile, so the fixed-bank index below was
       // re-read from memory on every pass. Constant for the whole game - hoist.
       const uint32_t fixed_base = (uint32_t)romLen - 0x8000;
-      uint32_t addr=0, addr_prev=0, rawaddr=0;
+      uint32_t addr=0, addr_prev=0; bus_raw_t rawaddr=0;
       uint8_t rom_in_use=1;
       // not_working_roms4 "Przypadek 3": the bank number latched on a $8000-$BFFF
       // write used to be masked with a fixed "& 0xf", i.e. 16 banks, no matter how
@@ -1112,11 +1040,11 @@ void __time_critical_func(emulate_supercart_ram()) {
       while (1) {    // Get address
              // Get address
         rawaddr = gpio_get_all();
-        addr = rawaddr & BUS_PIN_MASK;
+        addr = CART_ADDR_BUS(rawaddr);
         // Check for A15
-        if (addr & A15_PIN_MASK) {
+        if (addr & 0x8000) {
             // Check for A14
-            if (addr & A14_PIN_MASK) {
+            if (addr & 0x4000) {
                 // Set the data on the bus for fixed bank 7
                 sio_hw->gpio_out = (uint32_t)rom_table[(addr & 0x7fff) + fixed_base] << D0_PIN;  // v0.13: D0-D7 are the only outputs in 7800 modes
                 rawaddr = gpio_get_all() & READ_PIN_MASK;
@@ -1160,10 +1088,10 @@ void __time_critical_func(emulate_supercart_ram()) {
                         // cycles and this spin is ~5 cycles per turn, so ~28 turns covers a
                         // whole bus cycle; 64 gives 2x headroom while capping the time we
                         // can ever stop serving the bus at well under 1.5us.
-                        uint32_t last = gpio_get_all(), cur;
+                        bus_raw_t last = gpio_get_all(), cur;
                         for (uint32_t g = 0; g < 64; g++) {
                             cur = gpio_get_all();
-                            if ((cur & BUS_PIN_MASK) != addr) break;
+                            if (CART_ADDR_BUS(cur) != addr) break;
                             last = cur;
                         }
                         bank=((last >> D0_PIN) & sc_bank_mask)*0x4000;  // was & 0xf
@@ -1174,8 +1102,8 @@ void __time_critical_func(emulate_supercart_ram()) {
         } else {
             rawaddr=gpio_get_all();
             // EXram - 16k is in 0x4000
-            if (rawaddr & 0x4000) {
-                addr= rawaddr & 0x3fff;
+            if (rawaddr & A14_PIN_MASK) {
+                addr = CART_ADDR15(rawaddr) & 0x3fff;
                 sio_hw->gpio_out = (uint32_t)ram_table[addr] << D0_PIN;  // v0.13: D0-D7 are the only outputs in 7800 modes
                 rawaddr = gpio_get_all() & (RW_PIN_MASK | A14_PIN_MASK);
 	        if (rawaddr == (RW_PIN_MASK | A14_PIN_MASK)) {
@@ -1194,11 +1122,11 @@ void __time_critical_func(emulate_supercart_ram()) {
                         // 6502 drives it shows up directly on screen. 'addr' has already
                         // been narrowed to a 14-bit offset here, so compare a full-width
                         // address captured now.
-                        uint32_t wlast = gpio_get_all(), wcur;
-                        uint32_t waddr = wlast & BUS_PIN_MASK;
+                        bus_raw_t wlast = gpio_get_all(), wcur;
+                        uint32_t waddr = CART_ADDR_BUS(wlast);
                         for (uint32_t g = 0; g < 64; g++) {
                             wcur = gpio_get_all();
-                            if ((wcur & BUS_PIN_MASK) != waddr) break;
+                            if (CART_ADDR_BUS(wcur) != waddr) break;
                             wlast = wcur;
                         }
                         ram_table[waddr & 0x3fff] = (wlast >> D0_PIN) & 0xff;
@@ -1245,7 +1173,7 @@ void __time_critical_func(emulate_supercart_large()) {
       // a byte offset: the geometry below costs registers, and the pointer takes
       // the add out of every $8000 fetch, so no ROM fetch of this loop got slower
       // than in 0.73 (compared instruction by instruction on both boards).
-      uint32_t addr=0, addr_prev=0, rawaddr=0;
+      uint32_t addr=0, addr_prev=0; bus_raw_t rawaddr=0;
       const uint8_t *bank_ptr = rom_table;
       uint8_t rom_in_use=1;
       // Geometry from romLen (0.74), the way MAME's a78_sg9 device derives it
@@ -1273,11 +1201,11 @@ void __time_critical_func(emulate_supercart_large()) {
       while (1) {    // Get address
              // Get address
         rawaddr = gpio_get_all();
-        addr = rawaddr & BUS_PIN_MASK;
+        addr = CART_ADDR_BUS(rawaddr);
         // Check for A15
-        if (addr & A15_PIN_MASK) {
+        if (addr & 0x8000) {
             // Check for A14
-            if (addr & A14_PIN_MASK) {
+            if (addr & 0x4000) {
                 // Set the data on the bus for the fixed last bank
                 sio_hw->gpio_out = (uint32_t)rom_table[addr + fixed_off] << D0_PIN;
                 rawaddr = gpio_get_all() & READ_PIN_MASK;
@@ -1310,10 +1238,10 @@ void __time_critical_func(emulate_supercart_large()) {
                         // notes Alien Brigade writes values it loaded from memory, so a
                         // half-driven bus sampled too early is exactly how a legal bank
                         // number turns into a wrong one.
-                        uint32_t last = gpio_get_all(), cur;
+                        bus_raw_t last = gpio_get_all(), cur;
                         for (uint32_t g = 0; g < 64; g++) {
                             cur = gpio_get_all();
-                            if ((cur & BUS_PIN_MASK) != addr) break;
+                            if (CART_ADDR_BUS(cur) != addr) break;
                             last = cur;
                         }
                         rawaddr = last;
@@ -1393,7 +1321,7 @@ void __time_critical_func(emulate_supercharger_cartridge())  {
   // call site in setup1() for why that ordering is mandatory.
 
   while (1) {
-		while (((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev) || (addr != addr_prev2))
+		while (((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev) || (addr != addr_prev2))
 		{
 			addr_prev2 = addr_prev;
 			addr_prev = addr;
@@ -1419,7 +1347,7 @@ void __time_critical_func(emulate_supercharger_cartridge())  {
 			if (addr == 0x1ff9 && bank1 == rom && last_address <= 0xff) {
 				SET_DATA_MODE_IN;
 
-				while ((gpio_get_all()&BUS_PIN_MASK) == addr) { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
+				while (CART_ADDR_BUS(gpio_get_all()) == addr) { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
 
 				load_multiload(ram, rom, multiload_map[data_prev & 0xff], multiload_buffer);
 
@@ -1476,7 +1404,7 @@ void __time_critical_func(emulate_supercharger_cartridge())  {
 		if (transition_count < 6) transition_count++;
 
 		last_address = addr;
-		while ((gpio_get_all()&BUS_PIN_MASK) == addr);
+		while (CART_ADDR_BUS(gpio_get_all()) == addr);
 		SET_DATA_MODE_IN;
 	}
  }
@@ -1564,7 +1492,7 @@ void __time_critical_func(emulate_dpc_cartridge()) {
   mphase[0]=0; mphase[1]=0; mphase[2]=0;
 
   while (1) {
-    while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+    while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
       addr_prev = addr;
 
     if (addr & 0x1000) {                // A12 high: the cartridge is selected
@@ -1608,7 +1536,7 @@ void __time_critical_func(emulate_dpc_cartridge()) {
             DpcFlags[index] = 0x00;
         }
 
-        while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+        while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
         SET_DATA_MODE_IN;
         addr_prev = 0xFFFF;
       }
@@ -1619,7 +1547,7 @@ void __time_critical_func(emulate_dpc_cartridge()) {
 
         // End-of-cycle capture: a 6502 drives the data lines only in the second
         // half of the cycle. Same shape as the proven F8SC path.
-        while ((gpio_get_all()&BUS_PIN_MASK) == addr)
+        while (CART_ADDR_BUS(gpio_get_all()) == addr)
         { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK) >> D0_PIN; }
         addr_prev = 0xFFFF;
 
@@ -1665,7 +1593,7 @@ void __time_critical_func(emulate_dpc_cartridge()) {
         prev_rom2 = prev_rom;
         prev_rom = bankPtr[addr&0xFFF];
 
-        while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+        while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
         SET_DATA_MODE_IN;
         addr_prev = 0xFFFF;
       }
@@ -1713,7 +1641,7 @@ void __time_critical_func(emulate_dpc_cartridge()) {
           mphase[v] = 0;
         }
       }
-      while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+      while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
       addr_prev = 0xFFFF;
     }
   }
@@ -1784,7 +1712,7 @@ void __time_critical_func(emulate_dpcplus()) {
   uint32_t pend_v = 0;
 
   while (1) {
-    while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+    while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
       addr_prev = addr;
 
     if (addr & 0x1000) {                  // A12 high: the cartridge is selected
@@ -1802,7 +1730,7 @@ void __time_critical_func(emulate_dpcplus()) {
             bankp = st->prog + st->bank;
           }
           lda_next = (st->fastfetch && rom == 0xA9) ? ((addr + 1) & 0x1FFF) : 0xFFFF;
-          while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+          while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
           SET_DATA_MODE_IN;
           addr_prev = 0xFFFF;
           continue;
@@ -1821,11 +1749,11 @@ void __time_critical_func(emulate_dpcplus()) {
         if (st->stale) gpio_put_masked(DATA_PIN_MASK, dpcp_read_stale(off) << D0_PIN);
         lda_next = 0xFFFF;
         dpcp_read_post(st, off);          // AFTER the byte is on the bus
-        while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+        while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
         SET_DATA_MODE_IN;
       }
       else {                              // ---- register write: sample, hold ----
-        while ((gpio_get_all()&BUS_PIN_MASK) == addr)
+        while (CART_ADDR_BUS(gpio_get_all()) == addr)
         { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK) >> D0_PIN; }
         if (pend) dpcp_apply_write(pend & 0xFF, pend_v);   // two in a row: keep order
         pend = 0x100 | off;
@@ -1834,7 +1762,7 @@ void __time_critical_func(emulate_dpcplus()) {
       addr_prev = 0xFFFF;
     }
     else {                                // console's cycle, or a glitch: wait only
-      while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+      while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
       addr_prev = 0xFFFF;
     }
   }
@@ -1920,14 +1848,14 @@ void __time_critical_func(emulate_normala78()) {
   const uint32_t lo = (base_rom < 0x4000) ? 0x4000 : base_rom;
 
   while (1) {
-    while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+    while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
       addr_prev = addr;
     // got a stable address
     if (addr >= lo) {
       sio_hw->gpio_out = (uint32_t)rom_table[addr - base_rom] << D0_PIN;  // D0-D7 are the only outputs in 7800 modes
       SET_DATA_MODE_OUT;
       // wait for address bus to change
-      while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+      while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
       SET_DATA_MODE_IN;
     }
   }
@@ -1968,14 +1896,14 @@ void __time_critical_func(emulate_normala78_hsc()) {
   // them flat). 0.52-0.54 spun unbounded here; that is fixed in 0.55.
 
   while (1) {
-    while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+    while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
       addr_prev = addr;
     // got a stable address
     if (addr >= lo) {
       sio_hw->gpio_out = (uint32_t)rom_table[addr - base_rom] << D0_PIN;  // D0-D7 are the only outputs in 7800 modes
       SET_DATA_MODE_OUT;
       // wait for address bus to change
-      while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+      while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
       SET_DATA_MODE_IN;
     } else if ((addr & 0xF000) == 0x3000) {
       // HSC BIOS. R/W-gated even though it is ROM: a write cycle into ROM space
@@ -1986,7 +1914,7 @@ void __time_critical_func(emulate_normala78_hsc()) {
         sio_hw->gpio_out = (uint32_t)bios[addr & 0x0FFF] << D0_PIN;
         SET_DATA_MODE_OUT;
         for (uint32_t k = 0; k < 256; k++)
-          if ((gpio_get_all()&BUS_PIN_MASK) != addr) break;
+          if (CART_ADDR_BUS(gpio_get_all()) != addr) break;
         SET_DATA_MODE_IN;
         hsc_bios_reads++;
       }
@@ -2019,11 +1947,11 @@ void __time_critical_func(emulate_normala78_hsc()) {
         SET_DATA_MODE_OUT;
         wr = 0;
         for (uint32_t k = 0; k < 256; k++) {
-          const uint32_t h1 = gpio_get_all();
-          if ((h1 & BUS_PIN_MASK) != addr) break;
+          const bus_raw_t h1 = gpio_get_all();
+          if (CART_ADDR_BUS(h1) != addr) break;
           if (h1 & RW_PIN_MASK) continue;
-          const uint32_t h2 = gpio_get_all();
-          if ((h2 & BUS_PIN_MASK) != addr) break;
+          const bus_raw_t h2 = gpio_get_all();
+          if (CART_ADDR_BUS(h2) != addr) break;
           if (!(h2 & RW_PIN_MASK)) { wr = 1; break; }
         }
         SET_DATA_MODE_IN;
@@ -2033,10 +1961,10 @@ void __time_critical_func(emulate_normala78_hsc()) {
         // End-of-cycle capture: the same bounded 64-turn scan this loop's POKEY
         // variant uses. Keeps the LAST byte seen while the address is still
         // valid, i.e. after the 6502 has driven it, instead of an early sample.
-        uint32_t last = gpio_get_all(), cur;
+        bus_raw_t last = gpio_get_all(), cur;
         for (uint32_t g = 0; g < 64; g++) {
           cur = gpio_get_all();
-          if ((cur & BUS_PIN_MASK) != addr) break;
+          if (CART_ADDR_BUS(cur) != addr) break;
           last = cur;
         }
         nv[addr & 0x07FF] = (uint8_t)((last >> D0_PIN) & 0xFF);
@@ -2097,8 +2025,8 @@ void __time_critical_func(emulate_normala78_pokey()) {
   // is what today's code does unconditionally, on every cycle.
   uint8_t rom_in_use = 0;
   while (1) {
-    uint32_t raw = gpio_get_all();
-    addr = raw & BUS_PIN_MASK;
+    bus_raw_t raw = gpio_get_all();
+    addr = CART_ADDR_BUS(raw);
     if (addr >= lo) {
       sio_hw->gpio_out = (uint32_t)rom_table[addr - base_rom] << D0_PIN;
       if (raw & RW_PIN_MASK) {                 // read cycle - drive, and KEEP driving
@@ -2111,10 +2039,10 @@ void __time_critical_func(emulate_normala78_pokey()) {
       if ((addr & pkmask) == pkbase && ymon) {
         ym_window_service_blocking(addr);
       } else if ((addr & pkmask) == pkbase) {
-        uint32_t last = gpio_get_all(), cur;
+        bus_raw_t last = gpio_get_all(), cur;
         for (uint32_t g = 0; g < 64; g++) {
           cur = gpio_get_all();
-          if ((cur & BUS_PIN_MASK) != addr) break;
+          if (CART_ADDR_BUS(cur) != addr) break;
           last = cur;
         }
         uint32_t pkreg = addr & pkregm;
@@ -2131,11 +2059,11 @@ void __time_critical_func(emulate_normala78_pokey()) {
     // including the blocking wait and the OE release after each fetch. E6 failed
     // because it moved two things at once; this moves exactly one dial.
     do {
-      while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+      while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
         addr_prev = addr;
-    } while ((gpio_get_all()&BUS_PIN_MASK) != addr);   // third, confirming sample
+    } while (CART_ADDR_BUS(gpio_get_all()) != addr);   // third, confirming sample
 #else
-    while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+    while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
       addr_prev = addr;
 #endif
     // got a stable address
@@ -2146,7 +2074,7 @@ void __time_critical_func(emulate_normala78_pokey()) {
     if (addr >= lo) {
       sio_hw->gpio_out = (uint32_t)rom_table[addr - base_rom] << D0_PIN;
       SET_DATA_MODE_OUT;
-      while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+      while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
       SET_DATA_MODE_IN;
     } else if ((addr & pkmask) == pkbase && ymon) {
       // YM2151 window ($0460/$0461). This one CANNOT be listen-only: 32 of the 45
@@ -2168,10 +2096,10 @@ void __time_critical_func(emulate_normala78_pokey()) {
       {
         // End-of-cycle capture, same proven shape as version 0.15: a 6502 does not
         // drive the data lines until the second half of the cycle. Bounded at 64.
-        uint32_t last = gpio_get_all(), cur;
+        bus_raw_t last = gpio_get_all(), cur;
         for (uint32_t g = 0; g < 64; g++) {
           cur = gpio_get_all();
-          if ((cur & BUS_PIN_MASK) != addr) break;
+          if (CART_ADDR_BUS(cur) != addr) break;
           last = cur;
         }
         uint32_t pkreg = addr & pkregm;
@@ -2218,12 +2146,12 @@ void __time_critical_func(emulate_mram()) {
   __asm volatile ("cpsid i" ::: "memory");   // plain CPSID: no CMSIS dependency
   const uint32_t base_rom = (romLen >= 0x10000) ? 0x4000 : (0x10000 - (uint32_t)romLen);
   const uint32_t lo = (base_rom < 0x4000) ? 0x4000 : base_rom;
-  uint32_t addr = 0, rawaddr = 0;
+  uint32_t addr = 0; bus_raw_t rawaddr = 0;
   uint8_t rom_in_use = 1;
 
   while (1) {
     rawaddr = gpio_get_all();
-    addr = rawaddr & BUS_PIN_MASK;
+    addr = CART_ADDR_BUS(rawaddr);
     if (addr >= lo) {                       // flat ROM at the top of the map
         sio_hw->gpio_out = (uint32_t)rom_table[addr - base_rom] << D0_PIN;  // D0-D7 are the only outputs in 7800 modes
         if ((gpio_get_all() & RW_PIN_MASK) == RW_PIN_MASK) {
@@ -2231,7 +2159,7 @@ void __time_critical_func(emulate_mram()) {
         } else if (rom_in_use) {
             SET_DATA_MODE_IN; rom_in_use = 0;
         }
-    } else if (addr & A14_PIN_MASK) {       // $4000-$7FFF: the mRAM window
+    } else if (addr & 0x4000) {       // $4000-$7FFF: the mRAM window
         sio_hw->gpio_out = (uint32_t)ram_table[addr & 0x3EFF] << D0_PIN;
         rawaddr = gpio_get_all() & (RW_PIN_MASK | A14_PIN_MASK);
         if (rawaddr == (RW_PIN_MASK | A14_PIN_MASK)) {
@@ -2239,11 +2167,11 @@ void __time_critical_func(emulate_mram()) {
         } else if (rawaddr == A14_PIN_MASK) {
             SET_DATA_MODE_IN;
             // Krok 19 end-of-cycle capture - see emulate_supercart_ram().
-            uint32_t wlast = gpio_get_all(), wcur;
-            uint32_t waddr = wlast & BUS_PIN_MASK;
+            bus_raw_t wlast = gpio_get_all(), wcur;
+            uint32_t waddr = CART_ADDR_BUS(wlast);
             for (uint32_t g = 0; g < 64; g++) {
                 wcur = gpio_get_all();
-                if ((wcur & BUS_PIN_MASK) != waddr) break;
+                if (CART_ADDR_BUS(wcur) != waddr) break;
                 wlast = wcur;
             }
             ram_table[waddr & 0x3EFF] = (wlast >> D0_PIN) & 0xff;
@@ -2321,7 +2249,7 @@ void __time_critical_func(emulate_sn()) {
   uint32_t ram_sel = 0;
   uint32_t ram_and = 0x3FFFu;
 
-  uint32_t addr, rawaddr;
+  uint32_t addr; bus_raw_t rawaddr;
   uint8_t  rom_in_use = 0;
 #if SN_DIAG
   uint32_t snd_prev = 0xFFFFFFFFu;
@@ -2329,13 +2257,13 @@ void __time_critical_func(emulate_sn()) {
 
   while (1) {
     rawaddr = gpio_get_all();
-    addr = rawaddr & BUS_PIN_MASK;
+    addr = CART_ADDR_BUS(rawaddr);
 #if SN_DIAG
     const uint32_t snd_edge = (addr != snd_prev);
     snd_prev = addr;
 #endif
 
-    if (addr & A15_PIN_MASK) {                 // $8000-$FFFF
+    if (addr & 0x8000) {                 // $8000-$FFFF
       if (addr >= 0xF000u) {
         // Fixed bank. Served first and unconditionally, so the vectors are
         // always there no matter what the game has done to the windows.
@@ -2354,10 +2282,10 @@ void __time_critical_func(emulate_sn()) {
             // half of its cycle, and this loop catches the write at a random
             // phase. Bounded at 64 for the reason Krok 18 recorded - an
             // unbounded wait here hung the cart.
-            uint32_t last = gpio_get_all(), cur;
+            bus_raw_t last = gpio_get_all(), cur;
             for (uint32_t g = 0; g < 64; g++) {
               cur = gpio_get_all();
-              if ((cur & BUS_PIN_MASK) != addr) break;
+              if (CART_ADDR_BUS(cur) != addr) break;
               last = cur;
             }
             uint32_t d = (last >> D0_PIN) & 0xFFu;
@@ -2383,30 +2311,30 @@ void __time_critical_func(emulate_sn()) {
           if (!rom_in_use) { SET_DATA_MODE_OUT; rom_in_use = 1; }
         } else {
           if (rom_in_use) { SET_DATA_MODE_IN; rom_in_use = 0; }
-          uint32_t last = gpio_get_all(), cur;
+          bus_raw_t last = gpio_get_all(), cur;
           for (uint32_t g = 0; g < 64; g++) {
             cur = gpio_get_all();
-            if ((cur & BUS_PIN_MASK) != addr) break;
+            if (CART_ADDR_BUS(cur) != addr) break;
             last = cur;
           }
           uint32_t b = (last >> D0_PIN) & 0xFFu;
 #if SN_DIAG
-          snd_log_bankw(rawaddr, last);
+          snd_log_bankw(BUS_RAW_BITS(rawaddr), BUS_RAW_BITS(last));
 #endif
           if (b < nbanks) bank_off[slot] = b << 12;   // else: leave the window alone
         }
       }
-    } else if (addr & A14_PIN_MASK) {           // $4000-$7FFF cartridge RAM
+    } else if (addr & 0x4000) {           // $4000-$7FFF cartridge RAM
       uint32_t idx = ram_sel + (addr & ram_and);
       if (rawaddr & RW_PIN_MASK) {
         sio_hw->gpio_out = (uint32_t)ram_table[idx] << D0_PIN;
         if (!rom_in_use) { SET_DATA_MODE_OUT; rom_in_use = 1; }
       } else {
         if (rom_in_use) { SET_DATA_MODE_IN; rom_in_use = 0; }
-        uint32_t last = gpio_get_all(), cur;
+        bus_raw_t last = gpio_get_all(), cur;
         for (uint32_t g = 0; g < 64; g++) {
           cur = gpio_get_all();
-          if ((cur & BUS_PIN_MASK) != addr) break;
+          if (CART_ADDR_BUS(cur) != addr) break;
           last = cur;
         }
         ram_table[idx] = (uint8_t)((last >> D0_PIN) & 0xFFu);
@@ -2447,23 +2375,23 @@ void __time_critical_func(emulate_sn()) {
 #if SN_DIAG
         // The production scan below, unchanged, with the cycle recorded after
         // the capture decision - so what is logged is what production does.
-        uint32_t last = rawaddr, cur;
+        bus_raw_t last = rawaddr, cur;
         uint32_t miss = 0, g;
         for (g = 0; g < 256; g++) {
           cur = gpio_get_all();
-          if ((cur & BUS_PIN_MASK) == addr) { last = cur; miss = 0; }
+          if (CART_ADDR_BUS(cur) == addr) { last = cur; miss = 0; }
           else if (++miss >= 2) break;
         }
         const uint32_t is_w = (last & RW_PIN_MASK) ? 0u : 1u;
         if (is_w)
           sn76489_capture_write((uint8_t)((last >> D0_PIN) & 0xFFu));
-        snd_log_entry(rawaddr, last, (g << 16) | (miss << 8) | is_w);
+        snd_log_entry(BUS_RAW_BITS(rawaddr), BUS_RAW_BITS(last), (g << 16) | (miss << 8) | is_w);
 #else
-        uint32_t last = rawaddr, cur;
+        bus_raw_t last = rawaddr, cur;
         uint32_t miss = 0;
         for (uint32_t g = 0; g < 256; g++) {
           cur = gpio_get_all();
-          if ((cur & BUS_PIN_MASK) == addr) { last = cur; miss = 0; }
+          if (CART_ADDR_BUS(cur) == addr) { last = cur; miss = 0; }
           else if (++miss >= 2) break;
         }
         if (!(last & RW_PIN_MASK))
@@ -2481,7 +2409,7 @@ void __time_critical_func(emulate_absolute()) {
   uint32_t addr;
   uint32_t bank=0x4000;
   while (1) {       // Get address
-    addr = gpio_get_all()&BUS_PIN_MASK;
+    addr = CART_ADDR_BUS(gpio_get_all());
     if (addr == 0x8000) {  // TO CHECK
         // Bankswitching write
        // Check for 0x01
@@ -2489,10 +2417,10 @@ void __time_critical_func(emulate_absolute()) {
       // Krok 20: end-of-cycle capture - see emulate_supercart_ef() for the reasoning.
       // No CART_TYPE_ABSOLUTE file exists in the current ROMS/ library, so this one
       // is corrected for consistency and cannot be verified on hardware yet.
-      uint32_t alast = gpio_get_all(), acur;
+      bus_raw_t alast = gpio_get_all(), acur;
       for (uint32_t g = 0; g < 64; g++) {
           acur = gpio_get_all();
-          if ((acur & BUS_PIN_MASK) != addr) break;
+          if (CART_ADDR_BUS(acur) != addr) break;
           alast = acur;
       }
       uint8_t data = (alast & DATA_PIN_MASK)>>D0_PIN;
@@ -2506,7 +2434,7 @@ void __time_critical_func(emulate_absolute()) {
     } else if (addr & 0x8000) {        // Check for A15
         sio_hw->gpio_out = (uint32_t)rom_table[addr] << D0_PIN;  // D0-D7 are the only outputs in 7800 modes
         SET_DATA_MODE_OUT;
-       	while ((gpio_get_all()&BUS_PIN_MASK) == addr);
+       	while (CART_ADDR_BUS(gpio_get_all()) == addr);
         SET_DATA_MODE_IN;
         // Check for RW
       } else {    // Check for A14
@@ -2514,7 +2442,7 @@ void __time_critical_func(emulate_absolute()) {
             // Set the data on the bus
             sio_hw->gpio_out = (uint32_t)rom_table[(addr & 0x3fff) + bank] << D0_PIN;  // D0-D7 are the only outputs in 7800 modes
             SET_DATA_MODE_OUT;
-         		while ((gpio_get_all()&BUS_PIN_MASK) == addr);
+         		while (CART_ADDR_BUS(gpio_get_all()) == addr);
             SET_DATA_MODE_IN;
         }
       }
@@ -2538,7 +2466,7 @@ void __time_critical_func(emulate_supercart_ef_pokey()) {
       // with no POKEY at all) start glitching.
       const uint32_t pkbase = (uint32_t)pokey_base;
       const uint32_t pkmask = (uint32_t)pokey_mask;
-      uint32_t addr=0, addr_prev=0, rawaddr=0;
+      uint32_t addr=0, addr_prev=0; bus_raw_t rawaddr=0;
       uint8_t rom_in_use=1;
       // Bank-number mask derived from the real ROM size - see the identical
       // comment in emulate_supercart_ram() for the full reasoning and sources.
@@ -2570,11 +2498,11 @@ void __time_critical_func(emulate_supercart_ef_pokey()) {
       while (1) {    // Get address
              // Get address
         rawaddr = gpio_get_all();
-        addr = rawaddr & BUS_PIN_MASK;
+        addr = CART_ADDR_BUS(rawaddr);
         // Check for A15
-        if (addr & A15_PIN_MASK) {
+        if (addr & 0x8000) {
             // Check for A14
-            if (addr & A14_PIN_MASK) {
+            if (addr & 0x4000) {
                 // Set the data on the bus for the fixed last bank
                 sio_hw->gpio_out = (uint32_t)top[addr] << D0_PIN;  // v0.13: D0-D7 are the only outputs in 7800 modes
                 rawaddr = gpio_get_all() & READ_PIN_MASK;
@@ -2613,10 +2541,10 @@ void __time_critical_func(emulate_supercart_ef_pokey()) {
                         // in Krok 18. Note the 2600 paths in setup1() have always used
                         // this shape ("while (addr unchanged) { data_prev = data; ... }");
                         // only the 7800 SuperGame paths were missing it.
-                        uint32_t last = gpio_get_all(), cur;
+                        bus_raw_t last = gpio_get_all(), cur;
                         for (uint32_t g = 0; g < 64; g++) {
                             cur = gpio_get_all();
-                            if ((cur & BUS_PIN_MASK) != addr) break;
+                            if (CART_ADDR_BUS(cur) != addr) break;
                             last = cur;
                         }
                         bank_ptr = rom_table + ((last >> D0_PIN) & sc_bank_mask)*0x4000;  // was & 0xf - see the mask comment above
@@ -2684,7 +2612,7 @@ void __time_critical_func(emulate_supercart_ram_pokey()) {
       // v0.13 (P1): romLen is volatile, so the fixed-bank index below was
       // re-read from memory on every pass. Constant for the whole game - hoist.
       const uint32_t fixed_base = (uint32_t)romLen - 0x8000;
-      uint32_t addr=0, addr_prev=0, rawaddr=0;
+      uint32_t addr=0, addr_prev=0; bus_raw_t rawaddr=0;
       uint8_t rom_in_use=1;
       // not_working_roms4 "Przypadek 3": the bank number latched on a $8000-$BFFF
       // write used to be masked with a fixed "& 0xf", i.e. 16 banks, no matter how
@@ -2712,11 +2640,11 @@ void __time_critical_func(emulate_supercart_ram_pokey()) {
       while (1) {    // Get address
              // Get address
         rawaddr = gpio_get_all();
-        addr = rawaddr & BUS_PIN_MASK;
+        addr = CART_ADDR_BUS(rawaddr);
         // Check for A15
-        if (addr & A15_PIN_MASK) {
+        if (addr & 0x8000) {
             // Check for A14
-            if (addr & A14_PIN_MASK) {
+            if (addr & 0x4000) {
                 // Set the data on the bus for fixed bank 7
                 sio_hw->gpio_out = (uint32_t)rom_table[(addr & 0x7fff) + fixed_base] << D0_PIN;  // v0.13: D0-D7 are the only outputs in 7800 modes
                 rawaddr = gpio_get_all() & READ_PIN_MASK;
@@ -2760,10 +2688,10 @@ void __time_critical_func(emulate_supercart_ram_pokey()) {
                         // cycles and this spin is ~5 cycles per turn, so ~28 turns covers a
                         // whole bus cycle; 64 gives 2x headroom while capping the time we
                         // can ever stop serving the bus at well under 1.5us.
-                        uint32_t last = gpio_get_all(), cur;
+                        bus_raw_t last = gpio_get_all(), cur;
                         for (uint32_t g = 0; g < 64; g++) {
                             cur = gpio_get_all();
-                            if ((cur & BUS_PIN_MASK) != addr) break;
+                            if (CART_ADDR_BUS(cur) != addr) break;
                             last = cur;
                         }
                         bank=((last >> D0_PIN) & sc_bank_mask)*0x4000;  // was & 0xf
@@ -2781,13 +2709,13 @@ void __time_critical_func(emulate_supercart_ram_pokey()) {
             // WRONG ram_table byte, and on "LZSS Player" that byte IS a POKEY
             // register. Non-blocking - a mismatch re-enters the loop.
             {
-                uint32_t r2 = gpio_get_all();
+                bus_raw_t r2 = gpio_get_all();
                 if ((r2 & BUS_PIN_MASK) != (rawaddr & BUS_PIN_MASK)) continue;
             }
 #endif
             // EXram - 16k is in 0x4000
-            if (rawaddr & 0x4000) {
-                addr= rawaddr & 0x3fff;
+            if (rawaddr & A14_PIN_MASK) {
+                addr = CART_ADDR15(rawaddr) & 0x3fff;
                 sio_hw->gpio_out = (uint32_t)ram_table[addr] << D0_PIN;  // v0.13: D0-D7 are the only outputs in 7800 modes
                 rawaddr = gpio_get_all() & (RW_PIN_MASK | A14_PIN_MASK);
 	        if (rawaddr == (RW_PIN_MASK | A14_PIN_MASK)) {
@@ -2806,11 +2734,11 @@ void __time_critical_func(emulate_supercart_ram_pokey()) {
                         // 6502 drives it shows up directly on screen. 'addr' has already
                         // been narrowed to a 14-bit offset here, so compare a full-width
                         // address captured now.
-                        uint32_t wlast = gpio_get_all(), wcur;
-                        uint32_t waddr = wlast & BUS_PIN_MASK;
+                        bus_raw_t wlast = gpio_get_all(), wcur;
+                        uint32_t waddr = CART_ADDR_BUS(wlast);
                         for (uint32_t g = 0; g < 64; g++) {
                             wcur = gpio_get_all();
-                            if ((wcur & BUS_PIN_MASK) != waddr) break;
+                            if (CART_ADDR_BUS(wcur) != waddr) break;
                             wlast = wcur;
                         }
                         ram_table[waddr & 0x3fff] = (wlast >> D0_PIN) & 0xff;
@@ -2865,7 +2793,7 @@ void __time_critical_func(emulate_versa()) {
   __asm volatile ("cpsid i" ::: "memory");   // plain CPSID: no CMSIS dependency
       uint32_t bank=0, ram_bank=0;
       const uint32_t fixed_base = (uint32_t)romLen - 0x8000;
-      uint32_t addr=0, rawaddr=0;
+      uint32_t addr=0; bus_raw_t rawaddr=0;
       uint8_t rom_in_use=1;
       const uint32_t sc_nbanks = (uint32_t)romLen / 0x4000;
       const uint32_t sc_bank_mask = (sc_nbanks < 2) ? 0
@@ -2873,9 +2801,9 @@ void __time_critical_func(emulate_versa()) {
 
       while (1) {
         rawaddr = gpio_get_all();
-        addr = rawaddr & BUS_PIN_MASK;
-        if (addr & A15_PIN_MASK) {
-            if (addr & A14_PIN_MASK) {
+        addr = CART_ADDR_BUS(rawaddr);
+        if (addr & 0x8000) {
+            if (addr & 0x4000) {
                 // $C000-$FFFF: fixed last bank
                 sio_hw->gpio_out = (uint32_t)rom_table[(addr & 0x7fff) + fixed_base] << D0_PIN;
                 rawaddr = gpio_get_all() & READ_PIN_MASK;
@@ -2893,10 +2821,10 @@ void __time_critical_func(emulate_versa()) {
                     if (rawaddr == A15_PIN_MASK) {
                         SET_DATA_MODE_IN;
                         // Krok 19 end-of-cycle capture - see emulate_supercart_ram().
-                        uint32_t last = gpio_get_all(), cur;
+                        bus_raw_t last = gpio_get_all(), cur;
                         for (uint32_t g = 0; g < 64; g++) {
                             cur = gpio_get_all();
-                            if ((cur & BUS_PIN_MASK) != addr) break;
+                            if (CART_ADDR_BUS(cur) != addr) break;
                             last = cur;
                         }
                         uint32_t d = (last >> D0_PIN) & 0xff;
@@ -2908,9 +2836,9 @@ void __time_critical_func(emulate_versa()) {
             }
         } else {
             rawaddr = gpio_get_all();
-            if (rawaddr & 0x4000) {
+            if (rawaddr & A14_PIN_MASK) {
                 // $4000-$7FFF: banked on-cart RAM
-                addr = rawaddr & 0x3fff;
+                addr = CART_ADDR15(rawaddr) & 0x3fff;
                 sio_hw->gpio_out = (uint32_t)ram_table[addr + ram_bank] << D0_PIN;
                 rawaddr = gpio_get_all() & (RW_PIN_MASK | A14_PIN_MASK);
                 if (rawaddr == (RW_PIN_MASK | A14_PIN_MASK)) {
@@ -2918,11 +2846,11 @@ void __time_critical_func(emulate_versa()) {
                 } else {
                   if (rawaddr == A14_PIN_MASK) {
                         SET_DATA_MODE_IN;
-                        uint32_t wlast = gpio_get_all(), wcur;
-                        uint32_t waddr = wlast & BUS_PIN_MASK;
+                        bus_raw_t wlast = gpio_get_all(), wcur;
+                        uint32_t waddr = CART_ADDR_BUS(wlast);
                         for (uint32_t g = 0; g < 64; g++) {
                             wcur = gpio_get_all();
-                            if ((wcur & BUS_PIN_MASK) != waddr) break;
+                            if (CART_ADDR_BUS(wcur) != waddr) break;
                             wlast = wcur;
                         }
                         ram_table[(waddr & 0x3fff) + ram_bank] = (wlast >> D0_PIN) & 0xff;
@@ -2951,7 +2879,7 @@ void __time_critical_func(emulate_versa_pokey()) {
   __asm volatile ("cpsid i" ::: "memory");   // plain CPSID: no CMSIS dependency
       uint32_t bank=0, ram_bank=0;
       const uint32_t fixed_base = (uint32_t)romLen - 0x8000;
-      uint32_t addr=0, rawaddr=0;
+      uint32_t addr=0; bus_raw_t rawaddr=0;
       uint8_t rom_in_use=1;
       const uint32_t sc_nbanks = (uint32_t)romLen / 0x4000;
       const uint32_t sc_bank_mask = (sc_nbanks < 2) ? 0
@@ -2962,9 +2890,9 @@ void __time_critical_func(emulate_versa_pokey()) {
 
       while (1) {
         rawaddr = gpio_get_all();
-        addr = rawaddr & BUS_PIN_MASK;
-        if (addr & A15_PIN_MASK) {
-            if (addr & A14_PIN_MASK) {
+        addr = CART_ADDR_BUS(rawaddr);
+        if (addr & 0x8000) {
+            if (addr & 0x4000) {
                 sio_hw->gpio_out = (uint32_t)rom_table[(addr & 0x7fff) + fixed_base] << D0_PIN;
                 rawaddr = gpio_get_all() & READ_PIN_MASK;
                 if (rawaddr == READ_PIN_MASK) {
@@ -2979,10 +2907,10 @@ void __time_critical_func(emulate_versa_pokey()) {
                     rawaddr = gpio_get_all() & (RW_PIN_MASK | A15_PIN_MASK);
                     if (rawaddr == A15_PIN_MASK) {
                         SET_DATA_MODE_IN;
-                        uint32_t last = gpio_get_all(), cur;
+                        bus_raw_t last = gpio_get_all(), cur;
                         for (uint32_t g = 0; g < 64; g++) {
                             cur = gpio_get_all();
-                            if ((cur & BUS_PIN_MASK) != addr) break;
+                            if (CART_ADDR_BUS(cur) != addr) break;
                             last = cur;
                         }
                         uint32_t d = (last >> D0_PIN) & 0xff;
@@ -2994,8 +2922,8 @@ void __time_critical_func(emulate_versa_pokey()) {
             }
         } else {
             rawaddr = gpio_get_all();
-            if (rawaddr & 0x4000) {
-                addr = rawaddr & 0x3fff;
+            if (rawaddr & A14_PIN_MASK) {
+                addr = CART_ADDR15(rawaddr) & 0x3fff;
                 sio_hw->gpio_out = (uint32_t)ram_table[addr + ram_bank] << D0_PIN;
                 rawaddr = gpio_get_all() & (RW_PIN_MASK | A14_PIN_MASK);
                 if (rawaddr == (RW_PIN_MASK | A14_PIN_MASK)) {
@@ -3003,11 +2931,11 @@ void __time_critical_func(emulate_versa_pokey()) {
                 } else {
                   if (rawaddr == A14_PIN_MASK) {
                         SET_DATA_MODE_IN;
-                        uint32_t wlast = gpio_get_all(), wcur;
-                        uint32_t waddr = wlast & BUS_PIN_MASK;
+                        bus_raw_t wlast = gpio_get_all(), wcur;
+                        uint32_t waddr = CART_ADDR_BUS(wlast);
                         for (uint32_t g = 0; g < 64; g++) {
                             wcur = gpio_get_all();
-                            if ((wcur & BUS_PIN_MASK) != waddr) break;
+                            if (CART_ADDR_BUS(wcur) != waddr) break;
                             wlast = wcur;
                         }
                         ram_table[(waddr & 0x3fff) + ram_bank] = (wlast >> D0_PIN) & 0xff;
@@ -3051,7 +2979,7 @@ void __time_critical_func(emulate_supercart_large_pokey()) {
       // a byte offset: the geometry below costs registers, and the pointer takes
       // the add out of every $8000 fetch, so no ROM fetch of this loop got slower
       // than in 0.73 (compared instruction by instruction on both boards).
-      uint32_t addr=0, addr_prev=0, rawaddr=0;
+      uint32_t addr=0, addr_prev=0; bus_raw_t rawaddr=0;
       const uint8_t *bank_ptr = rom_table;
       uint8_t rom_in_use=1;
       // Geometry from romLen (0.74), the way MAME's a78_sg9 device derives it
@@ -3079,11 +3007,11 @@ void __time_critical_func(emulate_supercart_large_pokey()) {
       while (1) {    // Get address
              // Get address
         rawaddr = gpio_get_all();
-        addr = rawaddr & BUS_PIN_MASK;
+        addr = CART_ADDR_BUS(rawaddr);
         // Check for A15
-        if (addr & A15_PIN_MASK) {
+        if (addr & 0x8000) {
             // Check for A14
-            if (addr & A14_PIN_MASK) {
+            if (addr & 0x4000) {
                 // Set the data on the bus for the fixed last bank
                 sio_hw->gpio_out = (uint32_t)rom_table[addr + fixed_off] << D0_PIN;
                 rawaddr = gpio_get_all() & READ_PIN_MASK;
@@ -3116,10 +3044,10 @@ void __time_critical_func(emulate_supercart_large_pokey()) {
                         // notes Alien Brigade writes values it loaded from memory, so a
                         // half-driven bus sampled too early is exactly how a legal bank
                         // number turns into a wrong one.
-                        uint32_t last = gpio_get_all(), cur;
+                        bus_raw_t last = gpio_get_all(), cur;
                         for (uint32_t g = 0; g < 64; g++) {
                             cur = gpio_get_all();
-                            if ((cur & BUS_PIN_MASK) != addr) break;
+                            if (CART_ADDR_BUS(cur) != addr) break;
                             last = cur;
                         }
                         rawaddr = last;
@@ -3374,11 +3302,11 @@ void __time_critical_func(emulate_supercart_large_pokey()) {
   do {                                                                         \
     (wr) = 0u;                                                                 \
     for (;;) {                                                                 \
-      uint32_t h1_ = gpio_get_all();                                           \
-      if ((h1_ & BUS_PIN_MASK) != (addr)) break;                               \
+      bus_raw_t h1_ = gpio_get_all();                                          \
+      if (CART_ADDR16(h1_) != (addr)) break;                                   \
       if ((maria) || (h1_ & RW_PIN_MASK)) continue;                            \
-      uint32_t h2_ = gpio_get_all();                                           \
-      if ((h2_ & BUS_PIN_MASK) != (addr)) break;                               \
+      bus_raw_t h2_ = gpio_get_all();                                          \
+      if (CART_ADDR16(h2_) != (addr)) break;                                   \
       if (!(h2_ & RW_PIN_MASK)) { (wr) = 1u; break; }                          \
     }                                                                          \
   } while (0)
@@ -3683,7 +3611,7 @@ static uint32_t bankset_pk_nz = 0;
 __attribute__((optimize("O2")))
 void __time_critical_func(emulate_bankset_flat()) {
   __asm volatile ("cpsid i" ::: "memory");   // plain CPSID: no CMSIS dependency
-  uint32_t raw, addr, addr_prev = 0xFFFFFFFF;
+  bus_raw_t raw; uint32_t addr, addr_prev = 0xFFFFFFFF;
   const uint32_t half   = (uint32_t)romLen >> 1;
   const uint32_t origin = 0x10000u - half;
   // Only a 52K half is allowed to answer below $4000 - that is the one size
@@ -3717,7 +3645,7 @@ void __time_critical_func(emulate_bankset_flat()) {
 
   while (1) {
     raw  = gpio_get_all();
-    addr = raw & BUS_PIN_MASK;
+    addr = CART_ADDR16(raw);
     if (addr != addr_prev) { addr_prev = addr; continue; }   // need two matching samples
     // got a stable address
 #if BANKSET_STICKY_N
@@ -3735,13 +3663,13 @@ void __time_critical_func(emulate_bankset_flat()) {
         if (gpio_get_all() & RW_PIN_MASK) {
           sio_hw->gpio_out = (uint32_t)rom_table[idx] << D0_PIN;
           SET_DATA_MODE_OUT;
-          while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+          while (CART_ADDR16(gpio_get_all()) == addr) ;
           SET_DATA_MODE_IN;
         } else {
-          uint32_t last = gpio_get_all(), cur;
+          bus_raw_t last = gpio_get_all(), cur;
           for (uint32_t g = 0; g < 64; g++) {
             cur = gpio_get_all();
-            if ((cur & BUS_PIN_MASK) != addr) break;
+            if (CART_ADDR16(cur) != addr) break;
             last = cur;
           }
           BANKSET_CAPTURE(addr & pkregm, (uint8_t)((last >> D0_PIN) & 0xFF));
@@ -3756,14 +3684,14 @@ void __time_critical_func(emulate_bankset_flat()) {
           raw = gpio_get_all();
           sio_hw->gpio_out =
             (uint32_t)rom_table[BANKSET_OFFSET_NOW + off] << D0_PIN;
-        } while ((raw & BUS_PIN_MASK) == addr);
+        } while (CART_ADDR16(raw) == addr);
         SET_DATA_MODE_IN;
       }
 #else
       } else {
         sio_hw->gpio_out = (uint32_t)rom_table[idx] << D0_PIN;  // D0-D7 are the only outputs in 7800 modes
         SET_DATA_MODE_OUT;
-        while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+        while (CART_ADDR16(gpio_get_all()) == addr) ;
         SET_DATA_MODE_IN;
       }
 #endif
@@ -3771,10 +3699,10 @@ void __time_critical_func(emulate_bankset_flat()) {
       ym_window_service_blocking(addr);
     } else if ((addr & pkmask) == pkbase) {
       // LISTEN ONLY, same end-of-cycle capture as emulate_normala78_pokey().
-      uint32_t last = gpio_get_all(), cur;
+      bus_raw_t last = gpio_get_all(), cur;
       for (uint32_t g = 0; g < 64; g++) {
         cur = gpio_get_all();
-        if ((cur & BUS_PIN_MASK) != addr) break;
+        if (CART_ADDR16(cur) != addr) break;
         last = cur;
       }
       BANKSET_CAPTURE(addr & pkregm, (uint8_t)((last >> D0_PIN) & 0xFF));
@@ -3803,7 +3731,7 @@ void __time_critical_func(emulate_bankset_flat()) {
 __attribute__((optimize("O2")))
 void __time_critical_func(emulate_bankset_ram()) {
   __asm volatile ("cpsid i" ::: "memory");
-  uint32_t raw, addr, addr_prev = 0xFFFFFFFFu;
+  bus_raw_t raw; uint32_t addr, addr_prev = 0xFFFFFFFFu;
   const uint32_t half   = (uint32_t)romLen >> 1;
   const uint32_t origin = 0x10000u - half;
   const uint32_t lo     = (origin < 0x8000u) ? 0x8000u : origin;   // RAM owns $4000-$7FFF
@@ -3820,7 +3748,7 @@ void __time_critical_func(emulate_bankset_ram()) {
 
   while (1) {
     raw  = gpio_get_all();
-    addr = raw & BUS_PIN_MASK;
+    addr = CART_ADDR16(raw);
 #if BANKSET_DIAG_PKFIRST
     // Aux-chip window handled on the FIRST sample, before the address is
     // confirmed - which is what the pre-reshape loop did, and that loop was the
@@ -3841,10 +3769,10 @@ void __time_critical_func(emulate_bankset_ram()) {
         // patches/PicoA10400_0.15.txt forbids: losing a real write to one bad
         // sample costs a register update the player repeats next frame, while
         // accepting a non-write corrupts the chip's state.
-        uint32_t last = gpio_get_all(), cur;
+        bus_raw_t last = gpio_get_all(), cur;
         for (uint32_t g = 0; g < 64; g++) {
           cur = gpio_get_all();
-          if ((cur & BUS_PIN_MASK) != addr) break;
+          if (CART_ADDR16(cur) != addr) break;
           last = cur;
         }
         BANKSET_CAPTURE(addr & pkregm, (uint8_t)((last >> D0_PIN) & 0xFF));
@@ -3918,10 +3846,10 @@ void __time_critical_func(emulate_bankset_ram()) {
           wr = 1u;
         }
         if (wr) {
-          uint32_t last = gpio_get_all(), cur;
+          bus_raw_t last = gpio_get_all(), cur;
           for (uint32_t g = 0; g < 64; g++) {
             cur = gpio_get_all();
-            if ((cur & BUS_PIN_MASK) != addr) break;
+            if (CART_ADDR16(cur) != addr) break;
             last = cur;
           }
           ram_table[addr & 0x3FFFu] = (uint8_t)((last >> D0_PIN) & 0xFF);
@@ -3947,10 +3875,10 @@ void __time_critical_func(emulate_bankset_ram()) {
           wr = 1u;
         }
         if (wr) {
-          uint32_t last = gpio_get_all(), cur;
+          bus_raw_t last = gpio_get_all(), cur;
           for (uint32_t g = 0; g < 64; g++) {
             cur = gpio_get_all();
-            if ((cur & BUS_PIN_MASK) != addr) break;
+            if (CART_ADDR16(cur) != addr) break;
             last = cur;
           }
           ram_table[0x4000u + (addr & 0x3FFFu)] = (uint8_t)((last >> D0_PIN) & 0xFF);
@@ -3963,7 +3891,7 @@ void __time_critical_func(emulate_bankset_ram()) {
         sio_hw->gpio_out = (uint32_t)rom_table[BANKSET_OFF_RW(half)
                                                + (addr - origin)] << D0_PIN;
         SET_DATA_MODE_OUT;
-        while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+        while (CART_ADDR16(gpio_get_all()) == addr) ;
         SET_DATA_MODE_IN;
       }
     } else {
@@ -3981,10 +3909,10 @@ void __time_critical_func(emulate_bankset_ram()) {
         // patches/PicoA10400_0.15.txt forbids: losing a real write to one bad
         // sample costs a register update the player repeats next frame, while
         // accepting a non-write corrupts the chip's state.
-        uint32_t last = gpio_get_all(), cur;
+        bus_raw_t last = gpio_get_all(), cur;
         for (uint32_t g = 0; g < 64; g++) {
           cur = gpio_get_all();
-          if ((cur & BUS_PIN_MASK) != addr) break;
+          if (CART_ADDR16(cur) != addr) break;
           last = cur;
         }
         BANKSET_CAPTURE(addr & pkregm, (uint8_t)((last >> D0_PIN) & 0xFF));
@@ -4007,7 +3935,7 @@ void __time_critical_func(emulate_bankset_ram()) {
 __attribute__((optimize("O2")))
 void __time_critical_func(emulate_bankset_sg()) {
   __asm volatile ("cpsid i" ::: "memory");
-  uint32_t raw, addr, bank = 0;
+  bus_raw_t raw; uint32_t addr, bank = 0;
   uint8_t rom_in_use = 0;
   BANKSET_RUN_DECL;
   const uint32_t half      = (uint32_t)romLen >> 1;
@@ -4024,7 +3952,7 @@ void __time_critical_func(emulate_bankset_sg()) {
 
   while (1) {
     raw  = gpio_get_all();
-    addr = raw & BUS_PIN_MASK;
+    addr = CART_ADDR16(raw);
     BANKSET_RUN_STEP(raw, addr);
     if (addr >= 0x4000u) {
       const uint32_t maria = BANKSET_MO(raw, lowrun, half);
@@ -4042,10 +3970,10 @@ void __time_critical_func(emulate_bankset_sg()) {
           // the reasoning is in emulate_supercart_ram(); a 6502 does not drive
           // the data lines until the second half of the cycle.
           if (rom_in_use) { SET_DATA_MODE_IN; rom_in_use = 0; }
-          uint32_t last = gpio_get_all(), cur;
+          bus_raw_t last = gpio_get_all(), cur;
           for (uint32_t g = 0; g < 64; g++) {
             cur = gpio_get_all();
-            if ((cur & BUS_PIN_MASK) != addr) break;
+            if (CART_ADDR16(cur) != addr) break;
             last = cur;
           }
           bank = (((last >> D0_PIN) & 0x0Fu) & bank_mask) * 0x4000u;
@@ -4072,10 +4000,10 @@ void __time_critical_func(emulate_bankset_sg()) {
         // patches/PicoA10400_0.15.txt forbids: losing a real write to one bad
         // sample costs a register update the player repeats next frame, while
         // accepting a non-write corrupts the chip's state.
-        uint32_t last = gpio_get_all(), cur;
+        bus_raw_t last = gpio_get_all(), cur;
         for (uint32_t g = 0; g < 64; g++) {
           cur = gpio_get_all();
-          if ((cur & BUS_PIN_MASK) != addr) break;
+          if (CART_ADDR16(cur) != addr) break;
           last = cur;
         }
         BANKSET_CAPTURE(addr & pkregm, (uint8_t)((last >> D0_PIN) & 0xFF));
@@ -4093,7 +4021,7 @@ void __time_critical_func(emulate_bankset_sg()) {
 __attribute__((optimize("O2")))
 void __time_critical_func(emulate_bankset_sg_ram()) {
   __asm volatile ("cpsid i" ::: "memory");
-  uint32_t raw, addr, bank = 0;
+  bus_raw_t raw; uint32_t addr, bank = 0;
   uint8_t rom_in_use = 0;
   BANKSET_RUN_DECL;
   const uint32_t half      = (uint32_t)romLen >> 1;
@@ -4109,7 +4037,7 @@ void __time_critical_func(emulate_bankset_sg_ram()) {
 
   while (1) {
     raw  = gpio_get_all();
-    addr = raw & BUS_PIN_MASK;
+    addr = CART_ADDR16(raw);
     BANKSET_RUN_STEP(raw, addr);
     if (addr >= 0x4000u) {
       if (addr < 0x8000u) {
@@ -4120,10 +4048,10 @@ void __time_critical_func(emulate_bankset_sg_ram()) {
           if (!rom_in_use) { SET_DATA_MODE_OUT; rom_in_use = 1; }
         } else {
           if (rom_in_use) { SET_DATA_MODE_IN; rom_in_use = 0; }
-          uint32_t last = gpio_get_all(), cur;
+          bus_raw_t last = gpio_get_all(), cur;
           for (uint32_t g = 0; g < 64; g++) {
             cur = gpio_get_all();
-            if ((cur & BUS_PIN_MASK) != addr) break;
+            if (CART_ADDR16(cur) != addr) break;
             last = cur;
           }
           ram_table[addr & 0x3FFFu] = (uint8_t)((last >> D0_PIN) & 0xFF);
@@ -4135,10 +4063,10 @@ void __time_critical_func(emulate_bankset_sg_ram()) {
           if (!rom_in_use) { SET_DATA_MODE_OUT; rom_in_use = 1; }
         } else {
           if (rom_in_use) { SET_DATA_MODE_IN; rom_in_use = 0; }
-          uint32_t last = gpio_get_all(), cur;
+          bus_raw_t last = gpio_get_all(), cur;
           for (uint32_t g = 0; g < 64; g++) {
             cur = gpio_get_all();
-            if ((cur & BUS_PIN_MASK) != addr) break;
+            if (CART_ADDR16(cur) != addr) break;
             last = cur;
           }
           bank = (((last >> D0_PIN) & 0x0Fu) & bank_mask) * 0x4000u;
@@ -4151,10 +4079,10 @@ void __time_critical_func(emulate_bankset_sg_ram()) {
           if (!rom_in_use) { SET_DATA_MODE_OUT; rom_in_use = 1; }
         } else {
           if (rom_in_use) { SET_DATA_MODE_IN; rom_in_use = 0; }
-          uint32_t last = gpio_get_all(), cur;
+          bus_raw_t last = gpio_get_all(), cur;
           for (uint32_t g = 0; g < 64; g++) {
             cur = gpio_get_all();
-            if ((cur & BUS_PIN_MASK) != addr) break;
+            if (CART_ADDR16(cur) != addr) break;
             last = cur;
           }
           ram_table[0x4000u + (addr & 0x3FFFu)] = (uint8_t)((last >> D0_PIN) & 0xFF);
@@ -4176,10 +4104,10 @@ void __time_critical_func(emulate_bankset_sg_ram()) {
         // patches/PicoA10400_0.15.txt forbids: losing a real write to one bad
         // sample costs a register update the player repeats next frame, while
         // accepting a non-write corrupts the chip's state.
-        uint32_t last = gpio_get_all(), cur;
+        bus_raw_t last = gpio_get_all(), cur;
         for (uint32_t g = 0; g < 64; g++) {
           cur = gpio_get_all();
-          if ((cur & BUS_PIN_MASK) != addr) break;
+          if (CART_ADDR16(cur) != addr) break;
           last = cur;
         }
         BANKSET_CAPTURE(addr & pkregm, (uint8_t)((last >> D0_PIN) & 0xFF));
@@ -4503,7 +4431,7 @@ start:
   // vectors of a page bank instead of the kernel's.
   while (newgame==0)
 	{
-		while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+		while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 			addr_prev = addr;
 		if (addr & 0x1000) 	{ // A12 high
 			addrc = addr & 0x1fff;
@@ -4515,11 +4443,11 @@ start:
 						if (bank == 1 || bank == 4) menu32_parity = (bank == 4) ? 1 : 0;
 						gpio_put_masked(DATA_PIN_MASK,bankPtr[addrc&0xFFF]<<D0_PIN);
 						SET_DATA_MODE_OUT;
-						while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+						while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 						SET_DATA_MODE_IN;
 					} else if (addrc == MENU32_CMD_BYTE) {      // a write: sample, never drive
 						uint32_t d = 0, dprev = 0;
-						while ((gpio_get_all()&BUS_PIN_MASK) == addr) {
+						while (CART_ADDR_BUS(gpio_get_all()) == addr) {
 							dprev = d;
 							d = (gpio_get_all()&DATA_PIN_MASK) >> D0_PIN;
 						}
@@ -4530,13 +4458,13 @@ start:
 							menu32_cursor = (int)(addrc - MENU32_MARQUEE_BASE);
 						gpio_put_masked(DATA_PIN_MASK,rom_table[addrc&0xFFF]<<D0_PIN);
 						SET_DATA_MODE_OUT;
-						while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+						while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 						SET_DATA_MODE_IN;
 					}
 				} else {
 					gpio_put_masked(DATA_PIN_MASK,bankPtr[addrc&0xFFF]<<D0_PIN);
 					SET_DATA_MODE_OUT;
-					while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+					while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 					SET_DATA_MODE_IN;
 				}
 			} else {	// prior to an access to $1FF4 we might be on a 7800 whose BIOS is
@@ -4544,7 +4472,7 @@ start:
 				// serve bank 0 whatever the address.
 				gpio_put_masked(DATA_PIN_MASK,rom_table[addr&0xFFF]<<D0_PIN);
 				SET_DATA_MODE_OUT;
-				while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+				while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 				SET_DATA_MODE_IN;
 				if (addr == 0x1FF4) {
 					comms_enabled = true;
@@ -4556,7 +4484,7 @@ start:
 #else
   while (newgame==0)
 	{
-		while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+		while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 			addr_prev = addr;
    	// got a stable address
 		if (addr & 0x1000) 	{ // A12 high
@@ -4583,14 +4511,14 @@ start:
         }
       	SET_DATA_MODE_OUT;
 				// wait for address bus to change
-				while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+				while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 				SET_DATA_MODE_IN;  
       } else {	// prior to an access to $1FF4, we might be running on a 7800 with the CPU at
 				// ~1.8MHz so we've got less time than usual - keep this short.
 				gpio_put_masked(DATA_PIN_MASK,rom_table[addr&0xFFF]<<D0_PIN);	
 		    SET_DATA_MODE_OUT;
 				// wait for address bus to change
-				while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+				while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 				SET_DATA_MODE_IN;
 
 				if (addr == 0x1FF4) {
@@ -4807,7 +4735,7 @@ start:
 
     case CART_TYPE_2K:
     	while (1)  {
-		  while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+		  while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 				addr_prev = addr;
 		  // got a stable address
 		  if (addr & 0x1000)
@@ -4815,7 +4743,7 @@ start:
 				gpio_put_masked(DATA_PIN_MASK,rom_table[addr&0x7FF]<<D0_PIN);	
 		    SET_DATA_MODE_OUT;
 			  // wait for address bus to change
-				while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+				while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 			  SET_DATA_MODE_IN;
 		    }
 	    }
@@ -4825,12 +4753,12 @@ start:
   	lastAccessWasFE = 0;
     addr=0;addr_prev=0;data=0;data_prev=0;
   	while (1) {
-		while ((addr =gpio_get_all()&BUS_PIN_MASK) != addr_prev)
+		while ((addr =CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 			addr_prev = addr;
 		// got a stable address
 		if (!(addr & 0x1000))
 		{	// A12 low, read last data on the bus before the address lines change
-			while ((gpio_get_all()&BUS_PIN_MASK) == addr) { data_prev = data; data =(gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
+			while (CART_ADDR_BUS(gpio_get_all()) == addr) { data_prev = data; data =(gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
 		}
 		else
 		{ // A12 high
@@ -4838,7 +4766,7 @@ start:
      	gpio_put_masked(DATA_PIN_MASK,data<<D0_PIN);	
 			SET_DATA_MODE_OUT;
 			// wait for address bus to change
-			while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+			while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 			SET_DATA_MODE_IN;
 		}
 		// end of cycle
@@ -4854,14 +4782,14 @@ start:
       break;
     case CART_TYPE_4K:
       while (1) {
-		    while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+		    while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 			  addr_prev = addr;
    	    // got a stable address
 		    if (addr & 0x1000) 	{ // A12 high
 				  gpio_put_masked(DATA_PIN_MASK,rom_table[addr&0xFFF]<<D0_PIN);	
 		      SET_DATA_MODE_OUT;
 				  // wait for address bus to change
-				  while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+				  while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 				  SET_DATA_MODE_IN;
         }
       }
@@ -4883,7 +4811,7 @@ start:
     case CART_TYPE_4KSC:
       data=0; data_prev=0;
       while (1) {
-		    while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+		    while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 			  addr_prev = addr;
    	    // got a stable address
 		    if (addr & 0x1000) 	{ // A12 high
@@ -4892,11 +4820,11 @@ start:
               gpio_put_masked(DATA_PIN_MASK,ram_table[addr&0x7F]<<D0_PIN);
               SET_DATA_MODE_OUT;
               // wait for address bus to change
-              while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+              while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
               SET_DATA_MODE_IN;
             } else {	// a write to cartridge ram
               // read last data on the bus before the address lines change
-              while ((gpio_get_all()&BUS_PIN_MASK) == addr)
+              while (CART_ADDR_BUS(gpio_get_all()) == addr)
               { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
               ram_table[addr&0x7F] = data_prev;
             }
@@ -4904,7 +4832,7 @@ start:
             gpio_put_masked(DATA_PIN_MASK,rom_table[addr&0xFFF]<<D0_PIN);
             SET_DATA_MODE_OUT;
             // wait for address bus to change
-            while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+            while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
             SET_DATA_MODE_IN;
           }
         }
@@ -4932,7 +4860,7 @@ start:
     case CART_TYPE_CV:
       data=0; data_prev=0;
       while (1) {
-        while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+        while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
           addr_prev = addr;
         // got a stable address
         if (addr & 0x1000) {                  // A12 high
@@ -4955,11 +4883,11 @@ start:
             gpio_put_masked(DATA_PIN_MASK,rom_table[addr&0xFFF]<<D0_PIN);
             SET_DATA_MODE_OUT;
             // wait for address bus to change
-            while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+            while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
             SET_DATA_MODE_IN;
           } else {                            // $1400-$17FF: RAM write port
             // read last data on the bus before the address lines change
-            while ((gpio_get_all()&BUS_PIN_MASK) == addr)
+            while (CART_ADDR_BUS(gpio_get_all()) == addr)
             { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
             rom_table[addr&0x3FF] = data_prev;
           }
@@ -4970,7 +4898,7 @@ start:
       lowBS=0x1ff6; highBS=0x1ff9;isSC=0;
       bankPtr = &rom_table[0];
       while (1)  {
-		while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+		while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 			addr_prev = addr;
 		if (addr & 0x1000) 	  { // A12 high
 			if (addr >= lowBS && addr <= highBS)	// bank-switch
@@ -4979,7 +4907,7 @@ start:
      	  gpio_put_masked(DATA_PIN_MASK,bankPtr[addr&0xFFF]<<D0_PIN);	
 				SET_DATA_MODE_OUT;
 				// wait for address bus to change
-				while ((gpio_get_all()&BUS_PIN_MASK)== addr) ;
+				while (CART_ADDR_BUS(gpio_get_all())== addr) ;
 				SET_DATA_MODE_IN;
 	  	}
   	}
@@ -4988,7 +4916,7 @@ start:
       lowBS=0x1ff4; highBS=0x1ffb; isSC=0;
       bankPtr = &rom_table[0];
       while (1) {
-		  while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+		  while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 			addr_prev = addr;
 		  if (addr & 0x1000)   { // A12 high
 			  if (addr >= lowBS && addr <= highBS)	// bank-switch
@@ -4997,7 +4925,7 @@ start:
      	  gpio_put_masked(DATA_PIN_MASK,bankPtr[addr&0xFFF]<<D0_PIN);	
 				SET_DATA_MODE_OUT;
 				// wait for address bus to change
-				while ((gpio_get_all()&BUS_PIN_MASK)== addr) ;
+				while (CART_ADDR_BUS(gpio_get_all())== addr) ;
 				SET_DATA_MODE_IN;
 	  	}
   	}
@@ -5006,7 +4934,7 @@ start:
       lowBS=0x1ff8; highBS=0x1ff9; isSC=0;
       bankPtr = &rom_table[0];
       while (1) {
-		  while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+		  while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 			addr_prev = addr;
 		  if (addr & 0x1000)   { // A12 high
 			  if (addr >= lowBS && addr <= highBS)	// bank-switch
@@ -5015,7 +4943,7 @@ start:
      	  gpio_put_masked(DATA_PIN_MASK,bankPtr[addr&0xFFF]<<D0_PIN);	
 				SET_DATA_MODE_OUT;
 				// wait for address bus to change
-				while ((gpio_get_all()&BUS_PIN_MASK)== addr) ;
+				while (CART_ADDR_BUS(gpio_get_all())== addr) ;
 				SET_DATA_MODE_IN;
 	  	}
   	}
@@ -5025,7 +4953,7 @@ start:
       data=0;data_prev=0;
       bankPtr = &rom_table[0];
       while (1) {
-		  while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+		  while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 			addr_prev = addr;
 		  if (addr & 0x1000)   { // A12 high
 			  if ((addr >= lowBS) && (addr <= highBS))	// bank-switch
@@ -5037,11 +4965,11 @@ start:
        	    gpio_put_masked(DATA_PIN_MASK,ram_table[addr&0x7F]<<D0_PIN);	
 					  SET_DATA_MODE_OUT;
 					  // wait for address bus to change
-					  while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+					  while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 					  SET_DATA_MODE_IN;
 				  } else {	// a write to cartridge ram
 					  // read last data on the bus before the address lines change
-					  while ((gpio_get_all()&BUS_PIN_MASK) == addr) 
+					  while (CART_ADDR_BUS(gpio_get_all()) == addr) 
             { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
 					  ram_table[addr&0x7F] = data_prev;
 				  }
@@ -5049,7 +4977,7 @@ start:
      	  gpio_put_masked(DATA_PIN_MASK,bankPtr[addr&0xFFF]<<D0_PIN);	
 				SET_DATA_MODE_OUT;
 				// wait for address bus to change
-				while ((gpio_get_all()&BUS_PIN_MASK)== addr) ;
+				while (CART_ADDR_BUS(gpio_get_all())== addr) ;
 				SET_DATA_MODE_IN;
 	  	}
      }
@@ -5060,7 +4988,7 @@ start:
       data=0;data_prev=0;
       bankPtr = &rom_table[0];
       while (1) {
-		  while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+		  while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 			addr_prev = addr;
 		  if (addr & 0x1000)   { // A12 high
 			  if ((addr >= lowBS) && (addr <= highBS))	// bank-switch
@@ -5072,11 +5000,11 @@ start:
        	    gpio_put_masked(DATA_PIN_MASK,ram_table[addr&0x7F]<<D0_PIN);	
 					  SET_DATA_MODE_OUT;
 					  // wait for address bus to change
-					  while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+					  while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 					  SET_DATA_MODE_IN;
 				  } else {	// a write to cartridge ram
 					  // read last data on the bus before the address lines change
-					  while ((gpio_get_all()&BUS_PIN_MASK) == addr) 
+					  while (CART_ADDR_BUS(gpio_get_all()) == addr) 
             { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
 					  ram_table[addr&0x7F] = data_prev;
 				  }
@@ -5084,7 +5012,7 @@ start:
      	  gpio_put_masked(DATA_PIN_MASK,bankPtr[addr&0xFFF]<<D0_PIN);	
 				SET_DATA_MODE_OUT;
 				// wait for address bus to change
-				while ((gpio_get_all()&BUS_PIN_MASK)== addr) ;
+				while (CART_ADDR_BUS(gpio_get_all())== addr) ;
 				SET_DATA_MODE_IN;
 	  	}
      }
@@ -5095,7 +5023,7 @@ start:
       data=0;data_prev=0;
       bankPtr = &rom_table[0];
       while (1) {
-		  while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+		  while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 			addr_prev = addr;
 		  if (addr & 0x1000)   { // A12 high
 			  if ((addr >= lowBS) && (addr <= highBS))	// bank-switch
@@ -5107,11 +5035,11 @@ start:
        	    gpio_put_masked(DATA_PIN_MASK,ram_table[addr&0x7F]<<D0_PIN);	
 					  SET_DATA_MODE_OUT;
 					  // wait for address bus to change
-					  while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+					  while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 					  SET_DATA_MODE_IN;
 				  } else {	// a write to cartridge ram
 					  // read last data on the bus before the address lines change
-					  while ((gpio_get_all()&BUS_PIN_MASK) == addr) 
+					  while (CART_ADDR_BUS(gpio_get_all()) == addr) 
             { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
 					  ram_table[addr&0x7F] = data_prev;
 				  }
@@ -5119,7 +5047,7 @@ start:
      	  gpio_put_masked(DATA_PIN_MASK,bankPtr[addr&0xFFF]<<D0_PIN);	
 				SET_DATA_MODE_OUT;
 				// wait for address bus to change
-				while ((gpio_get_all()&BUS_PIN_MASK)== addr) ;
+				while (CART_ADDR_BUS(gpio_get_all())== addr) ;
 				SET_DATA_MODE_IN;
 	  	}
      }
@@ -5128,7 +5056,7 @@ start:
   case CART_TYPE_E0: // FxSC (0x1FF4, 0x1FFB, 1); lowbs, highbs,issc
     curBanks[0] = 0;curBanks[1] = 0;curBanks[2] = 0;curBanks[3] = 7;
 	  while (1) 	{
-		  while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+		  while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 			  addr_prev = addr;
 		// got a stable address
 		  if (addr & 0x1000) 	{ // A12 high
@@ -5146,7 +5074,7 @@ start:
 		    gpio_put_masked(DATA_PIN_MASK,rom_table[curBanks[target]*1024 + (addr&0x3FF)]<<D0_PIN);	
         SET_DATA_MODE_OUT;
 			  // wait for address bus to change
-			  while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+			  while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 			  SET_DATA_MODE_IN;
 		  }
 	  }
@@ -5161,7 +5089,7 @@ start:
 	  ram_mode = 0;
 	 
 	while (1) {
-		while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+		while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 			addr_prev = addr;
 		// got a stable address
 		if (addr & 0x1000)
@@ -5175,10 +5103,10 @@ start:
 				    gpio_put_masked(DATA_PIN_MASK,ram1Ptr[addr&0xFF]<<D0_PIN);	
 						SET_DATA_MODE_OUT;
 						// wait for address bus to change
-						while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+						while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 						SET_DATA_MODE_IN;
 					} else {	// 1800-18FF is the write port
-						while ((gpio_get_all()&BUS_PIN_MASK) == addr) { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
+						while (CART_ADDR_BUS(gpio_get_all()) == addr) { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
 						ram1Ptr[addr&0xFF] = data_prev;
 					}
 				} else {	// fixed ROM bank access
@@ -5197,7 +5125,7 @@ start:
 				
 					SET_DATA_MODE_OUT;
 					// wait for address bus to change
-					while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+					while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 					SET_DATA_MODE_IN;
 				}
 			} else {	// lower 2k cartridge ROM area
@@ -5208,12 +5136,12 @@ start:
 				    gpio_put_masked(DATA_PIN_MASK,ram2Ptr[addr&0x3FF]<<D0_PIN);	
 						SET_DATA_MODE_OUT;
 						// wait for address bus to change
-						while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+						while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 						SET_DATA_MODE_IN;
 					}
 					else
 					{	// 1000-13FF is the write port
-						while ((gpio_get_all()&BUS_PIN_MASK) == addr) { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
+						while (CART_ADDR_BUS(gpio_get_all()) == addr) { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
 						ram2Ptr[addr&0x3FF] = data_prev;
 					}
 				}
@@ -5222,7 +5150,7 @@ start:
 					gpio_put_masked(DATA_PIN_MASK,bankPtr[addr&0x7FF]<<D0_PIN);	
 					SET_DATA_MODE_OUT;
 					// wait for address bus to change
-					while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+					while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 					SET_DATA_MODE_IN;
 				}
 			}
@@ -5306,7 +5234,7 @@ start:
       data=0;data_prev=0;
       bankPtr = &rom_table[0];
       while (1) {
-        while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+        while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
           addr_prev = addr;
         if (addr & 0x1000)   { // A12 high
           uint32_t bsel = addr - bs_base;
@@ -5319,11 +5247,11 @@ start:
               gpio_put_masked(DATA_PIN_MASK,ram_table[addr&0x7F]<<D0_PIN);
               SET_DATA_MODE_OUT;
               // wait for address bus to change
-              while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+              while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
               SET_DATA_MODE_IN;
             } else {  // $1000-$107F: a write to cartridge ram
               // read last data on the bus before the address lines change
-              while ((gpio_get_all()&BUS_PIN_MASK) == addr)
+              while (CART_ADDR_BUS(gpio_get_all()) == addr)
               { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
               ram_table[addr&0x7F] = data_prev;
             }
@@ -5331,7 +5259,7 @@ start:
             gpio_put_masked(DATA_PIN_MASK,bankPtr[addr&0xFFF]<<D0_PIN);
             SET_DATA_MODE_OUT;
             // wait for address bus to change
-            while ((gpio_get_all()&BUS_PIN_MASK)== addr) ;
+            while (CART_ADDR_BUS(gpio_get_all())== addr) ;
             SET_DATA_MODE_IN;
           }
         }
@@ -5367,7 +5295,7 @@ start:
       bankPtr = half0;
       addr = 0; addr_prev = 0; addr_prev2 = 0;
       while (1) {
-        while (((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev) || (addr != addr_prev2))
+        while (((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev) || (addr != addr_prev2))
         {
           addr_prev2 = addr_prev;
           addr_prev = addr;
@@ -5377,12 +5305,12 @@ start:
           gpio_put_masked(DATA_PIN_MASK,bankPtr[addr&0xFFF]<<D0_PIN);
           SET_DATA_MODE_OUT;
           // wait for address bus to change
-          while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+          while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
           SET_DATA_MODE_IN;
         } else if (addr & 0x0800) {   // A12 low, A11 high - the hotspots
           // Confirm before latching, as in the UA loop: the 6507 holds an
           // address for a whole bus cycle, a transition glitch does not.
-          if ((gpio_get_all() & 0x1840) == (addr & 0x1840))
+          if ((CART_ADDR13(gpio_get_all()) & 0x1840) == (addr & 0x1840))
             bankPtr = (addr & 0x0040) ? half1 : half0;
         }
       }
@@ -5450,7 +5378,7 @@ start:
       addr = 0; addr_prev = 0; addr_prev2 = 0;
       data = 0; data_prev = 0;
       while (1) {
-        while (((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev) || (addr != addr_prev2))
+        while (((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev) || (addr != addr_prev2))
         {
           addr_prev2 = addr_prev;
           addr_prev = addr;
@@ -5470,7 +5398,7 @@ start:
           if ((addr & 0x1FF0) == 0x0030) { // hotspot read, $0030-$003F
             // Confirm before arming, as in the UA loop: the 6507 holds an
             // address for a whole bus cycle, a transition glitch does not.
-            if ((gpio_get_all() & 0x1FF0) == 0x0030) {
+            if ((CART_ADDR13(gpio_get_all()) & 0x1FF0) == 0x0030) {
               pp_pending = addr & 7;
               pp_delay = 4;
             }
@@ -5495,20 +5423,20 @@ start:
             if (addr & 0x0040)
             { // $1040-$107F: write port
               // read last data on the bus before the address lines change
-              while ((gpio_get_all()&BUS_PIN_MASK) == addr)
+              while (CART_ADDR_BUS(gpio_get_all()) == addr)
               { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
               ram_table[addr&0x3F] = data_prev;
             } else {
               // $1000-$103F: read port
               gpio_put_masked(DATA_PIN_MASK,ram_table[addr&0x3F]<<D0_PIN);
               SET_DATA_MODE_OUT;
-              while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+              while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
               SET_DATA_MODE_IN;
             }
           } else {
             gpio_put_masked(DATA_PIN_MASK,pp_slot[(addr>>10)&3][addr&0x3FF]<<D0_PIN);
             SET_DATA_MODE_OUT;
-            while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+            while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
             SET_DATA_MODE_IN;
           }
         }
@@ -5568,7 +5496,7 @@ start:
       bankPtr = half0;
       addr = 0; addr_prev = 0; addr_prev2 = 0;
       while (1) {
-        while (((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev) || (addr != addr_prev2))
+        while (((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev) || (addr != addr_prev2))
         { // three matching samples, as in CART_TYPE_3F: a half-settled address
           // is only a wasted ROM byte in the A12-high path, but in the A12-low
           // path it would latch the wrong bank.
@@ -5580,7 +5508,7 @@ start:
           gpio_put_masked(DATA_PIN_MASK,bankPtr[addr&0xFFF]<<D0_PIN);
           SET_DATA_MODE_OUT;
           // wait for address bus to change
-          while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+          while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
           SET_DATA_MODE_IN;
         } else {           // A12 low - the hotspots live here
           uint32_t hs = addr & 0x0260;
@@ -5589,7 +5517,7 @@ start:
             // bus cycle (~838ns), a transition glitch does not - and a wrong
             // bank here is a crash. Same guard patch 0.12 needed for the
             // Activision bank register.
-            if ((gpio_get_all() & 0x1260) == hs)
+            if ((CART_ADDR13(gpio_get_all()) & 0x1260) == hs)
               bankPtr = (hs == 0x0220) ? lowBank : highBank;
           }
         }
@@ -5639,7 +5567,7 @@ start:
       addr = 0; addr_prev = 0;
       bankPtr = &rom_table[0];
       while (1) {
-        while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+        while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
           addr_prev = addr;
         // got a stable address
         if (addr & 0x1000) {              // A12 high
@@ -5647,7 +5575,7 @@ start:
                                           // one fewer than the F8 loop needs
             if (addr <= 0x1FF9) {
               // read the last data on the bus before the address lines change
-              while ((gpio_get_all()&BUS_PIN_MASK) == addr)
+              while (CART_ADDR_BUS(gpio_get_all()) == addr)
               { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
               // Bank composition verbatim from Stella CartridgeFC::poke(),
               // with its modulo written as a mask - the bank count is always
@@ -5670,7 +5598,7 @@ start:
           gpio_put_masked(DATA_PIN_MASK,bankPtr[addr&0xFFF]<<D0_PIN);
           SET_DATA_MODE_OUT;
           // wait for address bus to change
-          while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+          while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
           SET_DATA_MODE_IN;
         }
       }
@@ -5695,7 +5623,7 @@ start:
     case CART_TYPE_JANE:
       bankPtr = &rom_table[0];
       while (1) {
-        while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+        while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
           addr_prev = addr;
         if (addr & 0x1000) { // A12 high
           // One masked test rather than four compares, and it is exact: with
@@ -5708,7 +5636,7 @@ start:
           gpio_put_masked(DATA_PIN_MASK,bankPtr[addr&0xFFF]<<D0_PIN);
           SET_DATA_MODE_OUT;
           // wait for address bus to change
-          while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+          while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
           SET_DATA_MODE_IN;
         }
       }
@@ -5752,7 +5680,7 @@ start:
       ram1Ptr  = 0;                                   // no RAM bank mapped yet
       memset(ram_table, 0, 32 * 1024);
       while (1) {
-        while (((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev) || (addr != addr_prev2))
+        while (((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev) || (addr != addr_prev2))
         {
           addr_prev2 = addr_prev;
           addr_prev = addr;
@@ -5762,27 +5690,27 @@ start:
           if (addr & 0x800) {                 // $1800-$1FFF: the fixed 2K
             gpio_put_masked(DATA_PIN_MASK,fixedPtr[addr&0x7FF]<<D0_PIN);
             SET_DATA_MODE_OUT;
-            while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+            while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
             SET_DATA_MODE_IN;
           } else if (ram1Ptr) {               // low segment holds a RAM bank
             if (addr & 0x400) {               // $1400-$17FF: the write port
-              while ((gpio_get_all()&BUS_PIN_MASK) == addr)
+              while (CART_ADDR_BUS(gpio_get_all()) == addr)
               { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
               ram1Ptr[addr&0x3FF] = data_prev;
             } else {                          // $1000-$13FF: the read port
               gpio_put_masked(DATA_PIN_MASK,ram1Ptr[addr&0x3FF]<<D0_PIN);
               SET_DATA_MODE_OUT;
-              while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+              while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
               SET_DATA_MODE_IN;
             }
           } else {                            // low segment holds a ROM bank
             gpio_put_masked(DATA_PIN_MASK,bankPtr[addr&0x7FF]<<D0_PIN);
             SET_DATA_MODE_OUT;
-            while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+            while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
             SET_DATA_MODE_IN;
           }
         } else { // A12 low - read the last data on the bus before it changes
-          while ((gpio_get_all()&BUS_PIN_MASK) == addr)
+          while (CART_ADDR_BUS(gpio_get_all()) == addr)
           { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
           if (addr == 0x003F) {               // ROM bank into the low segment
             bankPtr = &rom_table[bank_mod_2k[data_prev] * 2048];   // data_prev % cartPages
@@ -5801,7 +5729,7 @@ start:
 	    bankPtr = &rom_table[0];
 	    fixedPtr = &rom_table[(cartPages-1)*2048];
 	    while (1) 	{
-		    while (((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev) || (addr != addr_prev2))
+		    while (((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev) || (addr != addr_prev2))
 		    {	// new more robust test for stable address (seems to be needed for 7800)
 			    addr_prev2 = addr_prev;
 			    addr_prev = addr;
@@ -5815,10 +5743,10 @@ start:
           }
 			    SET_DATA_MODE_OUT;
 			    // wait for address bus to change
-			    while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+			    while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 			    SET_DATA_MODE_IN;
 		    } else {	// A12 low, read last data on the bus before the address lines change
-			    while ((gpio_get_all()&BUS_PIN_MASK) == addr) { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
+			    while (CART_ADDR_BUS(gpio_get_all()) == addr) { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
 			    if (addr == 0x003F) {	// switch bank
 				    bankPtr = &rom_table[bank_mod_2k[data_prev]*2048];   // data_prev % cartPages
 			    }
@@ -5829,7 +5757,7 @@ start:
       addr, addr_prev = 0, data = 0, data_prev = 0;
 	    bankPtr = &rom_table[0];
 	  while (1) 	{
-		  while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+		  while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 			  addr_prev = addr;
 		    // got a stable address
 		  if (addr & 0x1000)
@@ -5842,13 +5770,13 @@ start:
 				  gpio_put_masked(DATA_PIN_MASK,ram_table[addr&0xFF]<<D0_PIN);	
 				  SET_DATA_MODE_OUT;
 				  // wait for address bus to change
-				  while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+				  while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 				  SET_DATA_MODE_IN;
 			  }
 			  else if ((addr & 0x1F00) == 0x1000)
 			  {	// a write to cartridge ram
 				  // read last data on the bus before the address lines change
-				  while ((gpio_get_all()&BUS_PIN_MASK) == addr) { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
+				  while (CART_ADDR_BUS(gpio_get_all()) == addr) { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
 				  ram_table[addr&0xFF] = data_prev;
 			  }
 			  else
@@ -5856,7 +5784,7 @@ start:
 				  gpio_put_masked(DATA_PIN_MASK,bankPtr[addr&0xFFF]<<D0_PIN);	
           SET_DATA_MODE_OUT;
 				  // wait for address bus to change
-				  while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+				  while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 				  SET_DATA_MODE_IN;
 			  }
 		  }
@@ -5867,7 +5795,7 @@ start:
 	    bankPtr = &rom_table[0];
 
 	  while (1) 	{
-		  while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+		  while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 			  addr_prev = addr;
 		    // got a stable address
 		  if (addr & 0x1000)
@@ -5904,13 +5832,13 @@ start:
 				  gpio_put_masked(DATA_PIN_MASK,ram_table[addr&0xFF]<<D0_PIN);	
 				  SET_DATA_MODE_OUT;
 				  // wait for address bus to change
-				  while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+				  while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 				  SET_DATA_MODE_IN;
 			  }
 			  else if ((addr & 0x1F00) == 0x1000)
 			  {	// a write to cartridge ram
 				  // read last data on the bus before the address lines change
-				  while ((gpio_get_all()&BUS_PIN_MASK) == addr) { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
+				  while (CART_ADDR_BUS(gpio_get_all()) == addr) { data_prev = data; data = (gpio_get_all()&DATA_PIN_MASK)>>D0_PIN; }
 				  ram_table[addr&0xFF] = data_prev;
 			  }
 			  else
@@ -5918,7 +5846,7 @@ start:
 				  gpio_put_masked(DATA_PIN_MASK,bankPtr[addr&0xFFF]<<D0_PIN);	
           SET_DATA_MODE_OUT;
 				  // wait for address bus to change
-				  while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+				  while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 				  SET_DATA_MODE_IN;
 			  }
 		  }
@@ -5928,7 +5856,7 @@ start:
       	addr=0; addr_prev = 0;
 	      bank = 0;
 	while (1) 	{
-		while ((addr = (gpio_get_all()&BUS_PIN_MASK)) != addr_prev)
+		while ((addr = CART_ADDR_BUS(gpio_get_all())) != addr_prev)
 			addr_prev = addr;
 		// got a stable address
 		if (addr & 0x1000)
@@ -5939,7 +5867,7 @@ start:
 			gpio_put_masked(DATA_PIN_MASK,rom_table[(bank * 4096)+(addr&0xFFF)]<<D0_PIN);	  
       SET_DATA_MODE_OUT;
 			// wait for address bus to change
-			while ((gpio_get_all()&BUS_PIN_MASK) == addr) ;
+			while (CART_ADDR_BUS(gpio_get_all()) == addr) ;
 			SET_DATA_MODE_IN;
 		}
 	} 

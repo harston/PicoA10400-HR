@@ -284,7 +284,8 @@
   _The five 2x128K titles — **Bubble Bobble** among them — do not fit: 256KB of image
   cannot coexist with everything else in the RP2040's 256KB of RAM, so those load the
   processor's half only and run with the wrong graphics. Bankset needs the HALT line,
-  which the Pico 2 board does not have._
+  which the Pico 2 board does not have: there these carts run with the wrong graphics
+  too (see below)._
 
 - **Three more cartridge types supported**
   _**mRAM** and **VersaBoard** on the 7800, **4KSC** on the 2600 — boards the cart
@@ -446,12 +447,26 @@
   walks but does not fight, on any cartridge._
 
 - **The menu tells you which firmware is on the cart**
-  _At the top level the header now reads `PicoA10400-HR 10.88  (AOTTA 1.0)`
+  _At the top level the header now reads `PicoA10400-HR 10.89  (AOTTA 1.0)`
   (`Pico2A10400-HR` on the Pico 2 board): the board, this fork's release and the
   upstream release it is built on. Every earlier build said `v10`, so a photo of the
   screen could not tell one release from another. The numbering carries on from
-  there: `10` is that `v10`, `.88` counts the releases, and this is the one after
-  0.87._
+  there: `10` is that `v10` and the part after the dot counts the releases — 10.88
+  was the one after 0.87._
+
+- **Bankset cartridges start on the Pico 2 board**
+  _On the Pico 2 board no Bankset cartridge started at all. The cart left out the top
+  address line when it worked out which byte to serve, so a 2x32K cart never answered
+  and the larger ones served the top quarter of the image from the wrong place — even
+  the address the console starts from. The cart now reads the whole address._
+
+  _The picture is still wrong there, and will stay so: the board has no HALT line, so
+  the cart cannot tell the processor from the video chip and always serves the
+  processor's half. But the games run. Checked on a PAL 7800 with a black RP2350A 16MB
+  clone: all six test files start, the test demos show their background colour without
+  text and play their sound, the RAM demo plays its song out of cartridge RAM, and
+  **StoneAge** plays its music with scrambled graphics. The PicoA10400 board is
+  unchanged._
 
 - **Easier browsing**
   - _The listing is sorted: directories first, then alphabetically._

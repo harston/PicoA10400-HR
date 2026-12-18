@@ -783,11 +783,11 @@ void pokey_window_service(uint32_t addr, uint8_t *rom_in_use) {
   // Deliberately AFTER the ym_enabled test, so a YM2151 cart is untouched: 45
   // files have been through hardware on that path and nothing has been reported
   // against it. Same hazard in principle, no evidence and no reason to move it.
-  if ((gpio_get_all() & BUS_PIN_MASK) != (addr & BUS_PIN_MASK)) {
+  if (CART_ADDR_BUS(gpio_get_all()) != (addr & CART_ADDR_BUS_BITS)) {
     if (*rom_in_use) { SET_DATA_MODE_IN; *rom_in_use = 0; }
     return;
   }
-  uint32_t g = gpio_get_all();
+  bus_raw_t g = gpio_get_all();
   // pokey_reg_mask is 0x0F for one chip and 0x1F for a dual cart, where bit 4
   // then names the chip - see its declaration. Read once here rather than in
   // the caller: this branch only runs on a window hit, never per bus cycle.
@@ -799,10 +799,10 @@ void pokey_window_service(uint32_t addr, uint8_t *rom_in_use) {
   // the two that are not.
   if (*rom_in_use) { SET_DATA_MODE_IN; *rom_in_use = 0; }
   {
-    uint32_t last = g, cur;
+    bus_raw_t last = g, cur;
     for (uint32_t n = 0; n < 64; n++) {
       cur = gpio_get_all();
-      if ((cur & BUS_PIN_MASK) != (addr & BUS_PIN_MASK)) break;
+      if (CART_ADDR_BUS(cur) != (addr & CART_ADDR_BUS_BITS)) break;
       last = cur;
     }
     pokey_capture_write(addr & rmask, (uint8_t)((last >> D0_PIN) & 0xFF));
@@ -820,10 +820,10 @@ void pokey_window_service(uint32_t addr, uint8_t *rom_in_use) {
     // flat loop and this loop's own bank/RAM paths use. Keeps the LAST byte
     // seen while the address is still valid, i.e. after the 6502 has driven
     // it, instead of the single early sample production takes here.
-    uint32_t last = g, cur;
+    bus_raw_t last = g, cur;
     for (uint32_t n = 0; n < 64; n++) {
       cur = gpio_get_all();
-      if ((cur & BUS_PIN_MASK) != (addr & BUS_PIN_MASK)) break;
+      if (CART_ADDR_BUS(cur) != (addr & CART_ADDR_BUS_BITS)) break;
       last = cur;
     }
     pokey_capture_write(reg, (uint8_t)((last >> D0_PIN) & 0xFF));

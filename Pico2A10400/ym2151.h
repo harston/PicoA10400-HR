@@ -194,14 +194,14 @@ uint8_t ym_bus_read(uint32_t addr) {
 // the first thing to look at.
 static inline __attribute__((always_inline))
 void ym_window_service(uint32_t addr, uint8_t *rom_in_use) {
-  uint32_t g = gpio_get_all();
+  bus_raw_t g = gpio_get_all();
   if (g & RW_PIN_MASK) {                        // read cycle
     sio_hw->gpio_out = (uint32_t)ym_bus_read(addr) << D0_PIN;
     if (!*rom_in_use) { SET_DATA_MODE_OUT; *rom_in_use = 1; }
   } else {                                      // write cycle
     if (*rom_in_use) { SET_DATA_MODE_IN; *rom_in_use = 0; }
-    const uint32_t stable = g & YM_BUS_STABLE_MASK;
-    uint32_t last = g, cur;
+    const bus_raw_t stable = g & YM_BUS_STABLE_MASK;
+    bus_raw_t last = g, cur;
     for (uint32_t k = 0; k < 64; k++) {
       cur = gpio_get_all();
       if ((cur & YM_BUS_STABLE_MASK) != stable) break;
@@ -221,8 +221,8 @@ void ym_window_service(uint32_t addr, uint8_t *rom_in_use) {
 // cart outright if R/W is ever misread.
 static inline __attribute__((always_inline))
 void ym_window_service_blocking(uint32_t addr) {
-  uint32_t g = gpio_get_all();
-  const uint32_t stable = g & YM_BUS_STABLE_MASK;
+  bus_raw_t g = gpio_get_all();
+  const bus_raw_t stable = g & YM_BUS_STABLE_MASK;
   if (g & RW_PIN_MASK) {                        // read cycle
     sio_hw->gpio_out = (uint32_t)ym_bus_read(addr) << D0_PIN;
     SET_DATA_MODE_OUT;
@@ -230,7 +230,7 @@ void ym_window_service_blocking(uint32_t addr) {
       if ((gpio_get_all() & YM_BUS_STABLE_MASK) != stable) break;
     SET_DATA_MODE_IN;
   } else {                                      // write cycle
-    uint32_t last = g, cur;
+    bus_raw_t last = g, cur;
     for (uint32_t k = 0; k < 64; k++) {
       cur = gpio_get_all();
       if ((cur & YM_BUS_STABLE_MASK) != stable) break;
